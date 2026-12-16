@@ -223,7 +223,7 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
     try {
       const expected = (await readCodexHistoryView("t1", main, {}, home))!.history_id;
       for (screen of [
-        idle, draft, idle, help, slash, draft + warning,
+        idle, draft, draft.replace("› a", "›   explain this"), idle, help, slash, draft + warning,
         draft.replace(status, `GPT-6.3-Astra high · ${main} · ~/dev · 대화 기록 · Context 2% used · Weekly 80% left · 3K used`),
       ]) expect((await display())?.history_id, screen).toBe(expected);
       for (screen of [
@@ -231,7 +231,7 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
         idle.replace("Ask Codex to do anything", "a"), draft + "\n\n› b\n\n  gpt-5.4 default · /tmp/project",
         draft.replace(main, main.slice(0, 30) + "…"), draft.replace(main, main + " · " + side),
         draft.replace("› a", "› " + main).replace(status, "gpt-5.4 default · /tmp/project"),
-        draft.replace("› a", "› a │› Ask a follow-up question"), draft.replace("› a", "› a\n  second line"),
+        draft.replace("› a", "›   "), draft.replace("› a", "› a │› Ask a follow-up question"), draft.replace("› a", "› a\n  second line"),
         draft + "\n  Press enter to confirm", draft + "\n  ? / esc close", draft + "\n\n› b",
         draft + warning.replace("f2 to view", "esc to cancel"),
         help.replace("esc close", "esc close or enter to confirm"),
