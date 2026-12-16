@@ -47,7 +47,7 @@ function statusItem(screen: string, shortcuts: boolean, split: boolean, cols?: n
   if (separator !== "" && (!separator || !SOLID_RULE_RE.test(separator) || rows[composer - 1] !== separator)) return null;
   if (draft) {
     if (WARNING.test(tail.at(-1) ?? "")) tail.pop();
-    if (split || !/^[›»] \S/.test(editor) || rows[composer - 1] !== separator || !draftWraps(tail, cols)) return null;
+    if (split || !/^[›»] +\S/.test(editor) || rows[composer - 1] !== separator || !draftWraps(tail, cols)) return null;
   } else if (shortcuts) {
     const hint = tail.pop();
     if (!SHORTCUTS.test(hint?.trim() ?? "") && (split || hint !== "  ? / esc close")) return null;
