@@ -224,6 +224,7 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
       await lockState();
       expect(await display()).toMatchObject({ screen: true, turns: [{ role: "user" }, { role: "assistant" }] });
       expect(await codexDisplayProcess(pane, home)).toBeNull();
+      expect(await codexDisplayProcess(pane, home, { threadId: side, hint: null })).toBeNull();
       expect((await readCodexHistoryView("t1", main, {}, home))?.turns).toHaveLength(2);
       expect(await readCodexHistoryView("t1", side, {}, home)).toBeNull();
       expect(await paneProcessStore({ pid: tui.pid, argv: ["codex"] }, home)).toBeNull();

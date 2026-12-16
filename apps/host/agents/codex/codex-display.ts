@@ -11,18 +11,28 @@ import type { CodexResumeHint } from "./codex-resume-hint.ts";
 import { rolloutHeader } from "./codex-rollout-paths.ts";
 import { type Candidate, completedTurnOf, footedAnswer, footedView, turnOf } from "./codex-screen-match.ts";
 import { activeExchange, codexColumns, completedExchange, runningQuestion } from "./codex-display-screen.ts";
+import { sharedDisplayWriters } from "./codex-display-locks.ts";
 import { codexDisplayStatus, statusConfigured } from "./codex-display-status.ts";
 import { loadedCodexView, type LoadedView } from "./codex-display-store.ts";
 import { record } from "./codex-transcript-parser.ts";
 import { tipStripped } from "./tip/codex-tip.ts";
 
 type CodexDisplayProcess = { home: string; birth: number; pid: number };
+type DisplayLaunch = { owner: CodexDisplayProcess; args: string[]; writers: Map<number, number> | null };
+type DisplayRollout = CodexDisplayProcess & { path: string; side?: string; view?: LoadedView; editor?: string };
 
-export async function codexDisplayProcess(pane: HerdrPane, configuredHome?: string): Promise<CodexDisplayProcess | null> {
-  return (await displayLaunch(pane, configuredHome))?.owner ?? null;
+export async function codexDisplayProcess(
+  pane: HerdrPane, configuredHome?: string, target?: { threadId: string; hint: CodexResumeHint | null },
+): Promise<(CodexDisplayProcess & { view?: LoadedView; editor?: string }) | null> {
+  const launch = await displayLaunch(pane, configuredHome);
+  if (!launch) return null;
+  if (!launch.writers) return launch.owner;
+  if (!target) return null;
+  const shown = await displayRollout(pane, target.hint, launch);
+  return shown?.view && rolloutThread(shown.path) === target.threadId ? shown : null;
 }
 
-async function displayLaunch(pane: HerdrPane, configuredHome?: string) {
+async function displayLaunch(pane: HerdrPane, configuredHome?: string): Promise<DisplayLaunch | null> {
   if (pane.agent !== "codex") return null;
   try {
     const { list, key } = await codexProcessesOf(pane.pane_id);
@@ -33,14 +43,22 @@ async function displayLaunch(pane: HerdrPane, configuredHome?: string) {
     const pid = front.pid;
     const birth = processStartIdentity(pid);
     if (birth === null) return null;
+    let writers: DisplayLaunch["writers"] = null;
     let home = await certainProcessCodexHome(pid, front.argv);
     if (home === null) {
-      const store = await paneProcessStore(front, configuredHome ?? defaultCodexHome());
-      if (store?.lockHolderBirth !== birth) return null;
-      home = store.home;
+      const fallback = configuredHome ?? defaultCodexHome();
+      const store = await paneProcessStore(front, fallback);
+      if (store) {
+        if (store.lockHolderBirth !== birth) return null;
+        home = store.home;
+      } else {
+        writers = sharedDisplayWriters(fallback, pid);
+        if (!writers) return null;
+        home = fallback;
+      }
     }
     if (configuredHome && home !== configuredHome) return null;
-    return processStartIdentity(pid) === birth ? { owner: { pid, home, birth }, args } : null;
+    return processStartIdentity(pid) === birth ? { owner: { pid, home, birth }, args, writers } : null;
   } catch { return null; }
 }
 
@@ -53,11 +71,14 @@ function hasKnownTurn(candidate: Candidate): boolean {
 
 /** Codex can leave a parent named in OSC 7577 during /side. The hint can veto a mismatch
  * but can never break a tie between loaded conversations or grant an action. */
-export async function codexDisplayRollout(pane: HerdrPane, hint: CodexResumeHint | null, configuredHome?: string): Promise<(CodexDisplayProcess & { path: string; side?: string; view?: LoadedView; editor?: string }) | null> {
-  if (pane.agent_status !== "idle" && pane.agent_status !== "done" && pane.agent_status !== "working") return null;
+export async function codexDisplayRollout(pane: HerdrPane, hint: CodexResumeHint | null, configuredHome?: string): Promise<DisplayRollout | null> {
   const launch = await displayLaunch(pane, configuredHome);
-  if (!launch) return null;
-  const { owner, args } = launch;
+  return launch && displayRollout(pane, hint, launch);
+}
+
+async function displayRollout(pane: HerdrPane, hint: CodexResumeHint | null, launch: DisplayLaunch): Promise<DisplayRollout | null> {
+  if (pane.agent_status !== "idle" && pane.agent_status !== "done" && pane.agent_status !== "working") return null;
+  const { owner, args, writers } = launch;
   const { pid, birth, home } = owner;
   try {
     if (hint) {
@@ -73,9 +94,10 @@ export async function codexDisplayRollout(pane: HerdrPane, hint: CodexResumeHint
     if (status !== undefined) {
       if (!status || !statusConfigured(home, args, status)) return null;
       const view = await loadedCodexView(home, { status, pane, hint: hint?.threadId }, pid);
-      if (!view || processStartIdentity(pid) !== birth) return null;
+      if (!view || processStartIdentity(pid) !== birth || writers && writers.get(view.writer) !== processStartIdentity(view.writer)) return null;
       return { ...owner, path: view.path, view, editor: columns ? columns[columns.focus] : live };
     }
+    if (writers) return null;
     if (!columns && /│|Side from main thread|Ask a follow-up question/.test(live)) return null;
     const loaded = await loadedRollouts(home, "display");
     if (!loaded?.size) return null;
