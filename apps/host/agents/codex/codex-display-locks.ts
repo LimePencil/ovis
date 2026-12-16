@@ -3,8 +3,10 @@ import { join } from "node:path";
 import { processStartIdentity } from "../../platform/process-start.ts";
 import { linuxLockKey } from "./codex-held-threads.ts";
 
-// With a shared daemon, Codex 0.178 drops the TUI's state lock after startup.
-export function sharedDisplayWriters(home: string, pid: number): Map<number, number> | null {
+export interface SharedDisplayWriters { births: Map<number, number>; requireName: boolean }
+
+// With a shared daemon, Codex 0.178 can drop its state lock at startup and its logs lock when idle.
+export function sharedDisplayWriters(home: string, pid: number): SharedDisplayWriters | null {
   if (process.platform !== "linux") return null;
   const uid = process.geteuid?.();
   const directory = (path: string, mask = 0o002) => {
@@ -23,7 +25,7 @@ export function sharedDisplayWriters(home: string, pid: number): Map<number, num
   if (!logs || !state) return null;
   const launchers = new Set<string>();
   const writers = new Map<number, number>();
-  const databases = new Set<string>();
+  let holdsLogs = false;
   for (const line of readFileSync("/proc/locks", "utf8").split("\n")) {
     const held = /^\d+:\s+(POSIX|FLOCK)\s+ADVISORY\s+(READ|WRITE)\s+(\d+)\s+([0-9a-f]+):([0-9a-f]+):(\d+)\s+(\d+)\s+(\d+|EOF)$/.exec(line);
     if (!held) continue;
@@ -35,19 +37,21 @@ export function sharedDisplayWriters(home: string, pid: number): Map<number, num
     }
     // SQLite's shared byte range distinguishes the database from its WAL index.
     if (held[7] !== "1073741826" || held[8] !== "1073742335") continue;
-    if (owner === pid) databases.add(file);
-    else if (file === state) {
+    if (owner === pid) {
+      if (file !== logs) return null;
+      holdsLogs = true;
+    } else if (file === state) {
       const birth = processStartIdentity(owner);
       if (birth !== null && directory(`/proc/${owner}`)) writers.set(owner, birth);
     }
   }
-  if (databases.size !== 1 || !databases.has(logs) || launchers.size !== 1 || !writers.size) return null;
+  if (launchers.size !== 1 || !writers.size) return null;
   for (const name of readdirSync(folder)) {
     if (!/^codex-arg0[A-Za-z0-9]{6}$/.test(name)) continue;
     const path = join(folder, name);
     if (!directory(path)) continue;
     const lock = key(join(path, ".lock"));
-    if (lock && launchers.has(lock)) return writers;
+    if (lock && launchers.has(lock)) return { births: writers, requireName: !holdsLogs };
   }
   return null;
 }
