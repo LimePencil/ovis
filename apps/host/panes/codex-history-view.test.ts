@@ -197,7 +197,7 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
     } finally { read.mockRestore(); held.mockRestore(); }
   });
 
-  it.skipIf(process.platform !== "linux" || process.getuid?.() === 0)("displays only the configured status thread when a hidden TUI leaves state locks to its daemon", async () => {
+  function hiddenTui() {
     const folder = join(home, "tmp", "arg0-linux");
     const launcher = join(folder, "codex-arg0A1b2C3");
     mkdirSync(launcher, { recursive: true, mode: 0o700 });
@@ -205,14 +205,26 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
     const logs = join(home, "logs_2.sqlite");
     const tui = Bun.spawn(["python3", "-c", [
       "import ctypes, fcntl, sys",
-      "logs, launcher = [open(path, 'a+') for path in sys.argv[1:]]",
+      "logs, launcher = [open(path, 'a+') for path in sys.argv[1:3]]",
       "fcntl.lockf(logs, fcntl.LOCK_SH, 510, 1073741826)",
       "fcntl.flock(launcher, fcntl.LOCK_EX)",
       "assert ctypes.CDLL(None).prctl(4, 0, 0, 0, 0) == 0",
       "print('ready', flush=True)",
+      "input()",
+      "logs.close()",
+      "print('idle', flush=True)",
+      "input()",
+      "other = open(sys.argv[3], 'a+')",
+      "fcntl.lockf(other, fcntl.LOCK_SH, 510, 1073741826)",
+      "print('other', flush=True)",
       "sys.stdin.read()",
-    ].join("\n"), logs, lock], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
+    ].join("\n"), logs, lock, join(home, "other.sqlite")], { stdin: "pipe", stdout: "pipe", stderr: "inherit" });
     foreground = tui.pid;
+    return { tui, folder, lock, logs };
+  }
+
+  it.skipIf(process.platform !== "linux" || process.getuid?.() === 0)("displays only the configured status thread when a hidden TUI leaves state locks to its daemon", async () => {
+    const { tui, folder, lock, logs } = hiddenTui();
     const pane = (await herdr.sessionSnapshot()).panes[0]!;
     const read = spyOn(herdr, "paneRead").mockResolvedValue({ text: footer(main), truncated: false } as never);
     const display = () => codexDisplayPage(pane, {}, home, herdr.herdrSocketPath());
@@ -272,6 +284,75 @@ describe.skipIf(process.platform !== "linux" && process.platform !== "darwin")("
         expect(page).toHaveBeenCalledTimes(1);
       } finally { page.mockRestore(); }
     } finally {
+      read.mockRestore();
+      tui.kill();
+      await tui.exited;
+    }
+  });
+
+  it.skipIf(process.platform !== "linux" || process.getuid?.() === 0)("keeps only the uniquely named status thread after the TUI drops its logs lock", async () => {
+    const config = join(home, "config.toml");
+    writeFileSync(config, '[tui]\nstatus_line = ["thread-id"]');
+    db.exec(`PRAGMA journal_mode = WAL;
+      ALTER TABLE threads ADD COLUMN cwd TEXT;
+      ALTER TABLE threads ADD COLUMN name TEXT;
+      ALTER TABLE threads ADD COLUMN title TEXT`);
+    db.query("UPDATE threads SET cwd = ?, thread_source = 'user', name = CASE WHEN id = ? THEN 'Fix bug' ELSE 'Other' END").run(home, main);
+    writeFileSync(file(side), lines(side, ["another conversation"]));
+    const base = await herdr.sessionSnapshot();
+    const pane = { ...base.panes[0]!, agent_status: "idle" as const, foreground_cwd: home, terminal_title: "Fix bug | Codex" };
+    const snapshot = spyOn(herdr, "sessionSnapshot").mockResolvedValue({ ...base, panes: [pane] });
+    const read = spyOn(herdr, "paneRead").mockResolvedValue({ text: footer(main), truncated: false } as never);
+    const display = (current: typeof base.panes[number] = pane) => codexDisplayPage(current, {}, home, herdr.herdrSocketPath());
+    const { tui } = hiddenTui();
+    const reader = tui.stdout.getReader();
+    const advance = async () => {
+      await tui.stdin.write("\n");
+      await tui.stdin.flush();
+      expect((await reader.read()).done).toBe(false);
+    };
+    try {
+      expect((await reader.read()).done).toBe(false);
+      await lockState();
+      const before = await display();
+      expect(before?.turns).toHaveLength(2);
+      await advance();
+      expect((await display())?.history_id).toBe(before!.history_id);
+      expect(await codexDisplayProcess(pane, home)).toBeNull();
+      expect(await readCodexHistoryView("t1", side, {}, home)).toBeNull();
+      for (const terminal_title of [null, "Other | Codex", "Fix bug… | Codex", "My Fix bug | Codex", "Fix bug"]) {
+        expect(await display({ ...pane, terminal_title })).toBeNull();
+      }
+      expect(await display({ ...pane, foreground_cwd: null })).toBeNull();
+      expect(await display({ ...pane, foreground_cwd: "/other" })).toBeNull();
+      expect(await display({ ...pane, cwd: "/other" })).toBeNull();
+      expect(await display({ ...pane, cwd: "/other", foreground_cwd: "/other" })).toBeNull();
+      db.query("UPDATE threads SET name = NULL, title = 'Fix bug' WHERE id = ?").run(main);
+      expect(await display()).toBeNull();
+      db.exec("UPDATE threads SET name = 'Fix bug'");
+      expect(await display()).toBeNull();
+      db.query("UPDATE threads SET name = 'Other', title = 'Fix bug' WHERE id = ?").run(side);
+      expect(await display()).toBeNull();
+      db.query("UPDATE threads SET name = 'Fix  bug', title = NULL WHERE id = ?").run(side);
+      expect(await display()).toBeNull();
+      db.query("UPDATE threads SET name = 'Other' WHERE id = ?").run(side);
+      for (const id of [side, side.slice(0, 29) + "...", `${main} | ${side}`]) {
+        expect(await display({ ...pane, terminal_title: `Fix bug | ${id}` })).toBeNull();
+      }
+      writeFileSync(config, '[tui]\nstatus_line_provider = {server="ovis", tool="ovis_statusline"}');
+      read.mockResolvedValue({ text: footer(codexStatusMarker(main)!), truncated: false } as never);
+      expect(await display()).toBeNull();
+      writeFileSync(config, '[tui]\nstatus_line = ["thread-id"]');
+      read.mockResolvedValue({ text: footer(side), truncated: false } as never);
+      expect(await display()).toBeNull();
+      read.mockResolvedValueOnce({ text: footer(main), truncated: false } as never);
+      expect(await display()).toBeNull();
+      read.mockResolvedValue({ text: footer(main), truncated: false } as never);
+      expect((await display())?.history_id).toBe(before!.history_id);
+      await advance();
+      expect(await display()).toBeNull();
+    } finally {
+      snapshot.mockRestore();
       read.mockRestore();
       tui.kill();
       await tui.exited;
