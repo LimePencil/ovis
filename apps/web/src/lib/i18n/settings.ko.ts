@@ -68,6 +68,8 @@ export const SETTINGS_KO: Record<string, string> = {
   "Show thinking": "생각 표시",
   "Expand thinking": "생각 펼치기",
   "Collapse work": "작업 과정 접어 두기",
+  "Commands only": "명령만",
+  "Commands & updates": "진행 메시지 포함",
   "Chat width": "채팅 너비",
   "Narrow": "좁게",
   "Wide": "넓게",

@@ -58,7 +58,7 @@ type TelemetrySourceSettings = Omit<Settings,
   | "claudeLaunchModel" | "claudeLaunchEffort" | "codexLaunchModel" | "codexLaunchEffort"
   | "piApprovals" | "agentPermissions" | "agentModels"
   | "followHerdrFocus" | "sidebarPeek" | "sidebarBackgroundWorkspaces" | "codexDrag" | "composerArtifacts" | "composerPasteSend" | "composerAttachLongPaste" | "composerBtw" | "terminalMirrorWrap" | "terminalDisplayMode" | "sidebarFilter" | "sidebarContext" | "sidebarAgentTree" | "sidebarHideAgentsList" | "sidebarListSwitch" | "sidebarLists" | "foldHelpers" | "pcLoad"
-  | "expandThinking" | "foldWork" | "customThemes" | "markdownStyle" | "autoTabNames" | "voiceEngine" | "agentGroups" | "agentGroupSort" | "agentSort" | "terminalImages" | "terminalScrollbackMb" | "predictiveEcho" | "predictiveEchoUnderline" | "terminalRenderer" | "terminalAttachButton"
+  | "expandThinking" | "foldWork" | "foldUpdates" | "customThemes" | "markdownStyle" | "autoTabNames" | "voiceEngine" | "agentGroups" | "agentGroupSort" | "agentSort" | "terminalImages" | "terminalScrollbackMb" | "predictiveEcho" | "predictiveEchoUnderline" | "terminalRenderer" | "terminalAttachButton"
   | "terminalKeyboardOnRequest" | "terminalFoldKeyBar" | "chatKeyRow" | "terminalDoubleTapPaste" | "keyBarHaptics" | "terminalSecretField" | "fileFontSize" | "fileFontBase" | "editTextFiles" | "reopenFileOnReturn" | "phoneTabs" | "workingStyle">;
 
 function differsFromDefault(value: unknown, defaultValue: unknown): boolean {
@@ -153,7 +153,7 @@ export const SETTING_SCOPE = {
   sidebarPeek: "device",
   sidebarBackgroundWorkspaces: "device",
   chatFontSize: "device", chatFontFamily: "device", fileFontSize: "device", fileFontBase: "device", uiFontSize: "device", uiFontFamily: "device", chatWidth: "device", enterSends: "device",
-  expandThinking: "device", foldWork: "device",
+  expandThinking: "device", foldWork: "device", foldUpdates: "device",
   composerArtifacts: "device",
   composerPasteSend: "device",
   composerAttachLongPaste: "device",
@@ -272,6 +272,7 @@ export const FILE_FONT_BASE_STORAGE_KEY = "ovis:file-font-base";
 export const COMPOSER_ARTIFACTS_STORAGE_KEY = "ovis:composer-artifacts";
 export const EXPAND_THINKING_STORAGE_KEY = "ovis:expand-thinking";
 export const FOLD_WORK_STORAGE_KEY = "ovis:fold-work";
+export const FOLD_UPDATES_STORAGE_KEY = "ovis:fold-updates";
 /** Its own key: up to 0.5.0 every save wrote "ovis:terminal-images",
  *  false included, so a false there was not a choice; a true there was, and is still read. */
 export const TERMINAL_IMAGES_STORAGE_KEY = "ovis:terminal-pictures";
@@ -429,6 +430,7 @@ const SEPARATE_STORAGE_KEYS: readonly (readonly [keyof Settings, string])[] = [
   ["composerArtifacts", COMPOSER_ARTIFACTS_STORAGE_KEY],
   ["expandThinking", EXPAND_THINKING_STORAGE_KEY],
   ["foldWork", FOLD_WORK_STORAGE_KEY],
+  ["foldUpdates", FOLD_UPDATES_STORAGE_KEY],
   ["reuseExternalLinkTab", REUSE_EXTERNAL_LINK_TAB_STORAGE_KEY],
   ["filesPanel", FILES_PANEL_STORAGE_KEY],
   ["composerPasteSend", COMPOSER_PASTE_SEND_STORAGE_KEY],
@@ -529,6 +531,7 @@ export function loadSettings(): Settings {
     composerArtifacts: readBool(COMPOSER_ARTIFACTS_STORAGE_KEY, DEFAULT_SETTINGS.composerArtifacts),
     expandThinking: readBool(EXPAND_THINKING_STORAGE_KEY, DEFAULT_SETTINGS.expandThinking),
     foldWork: readBool(FOLD_WORK_STORAGE_KEY, DEFAULT_SETTINGS.foldWork),
+    foldUpdates: readBool(FOLD_UPDATES_STORAGE_KEY, DEFAULT_SETTINGS.foldUpdates),
     reuseExternalLinkTab: readBool(REUSE_EXTERNAL_LINK_TAB_STORAGE_KEY, DEFAULT_SETTINGS.reuseExternalLinkTab),
     filesPanel: readBool(FILES_PANEL_STORAGE_KEY, DEFAULT_SETTINGS.filesPanel),
     composerPasteSend: readBool(COMPOSER_PASTE_SEND_STORAGE_KEY, DEFAULT_SETTINGS.composerPasteSend),

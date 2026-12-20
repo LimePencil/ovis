@@ -256,6 +256,12 @@ minutes, returns a prompt to the terminal. For a `cmd` you start yourself, copy
 `apps/host/integrations/cmd-session.ts` to `~/.commandcode/mods/ovis-session.ts` and restart Command Code, so
 Chat follows that session.
 
+**Settings → Chat → Collapse work** controls how work appears on this device. **Off** shows
+commands as they run. **Commands only** folds commands, file reads and edits while keeping
+progress updates visible. **Commands & updates** folds those updates into the same row.
+Expand the row to read them in order. Chat only folds messages the agent identifies as progress.
+Ordinary replies stay visible, even between commands.
+
 A ring by the message box shows how much of the model's context the last request filled, with its
 token counts on a tap. A todo list the agent recorded folds into the turn's work block. The button
 by the message box lists background tasks (subagents, background commands, monitors and timers),

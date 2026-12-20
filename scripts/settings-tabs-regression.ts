@@ -31,7 +31,8 @@ export async function checkSettingsAcrossTabs(browser: Browser, origin: string):
     await tabA.keyboard.press("ControlOrMeta+Shift+Comma");
     await openSettingsPage(tabA, "Chat");
     await tabA.getByRole("group", { name: "Chat width", exact: true }).getByRole("button", { name: "Wide", exact: true }).click();
-    await tabA.getByRole("switch", { name: "Collapse work", exact: true }).click();
+    const collapse = tabA.getByRole("group", { name: "Collapse work", exact: true });
+    await collapse.getByRole("button", { name: "Off", exact: true }).click();
     await tabA.waitForFunction(() => document.documentElement.dataset["chatWidth"] === "wide" && localStorage.getItem("ovis:fold-work") === "false");
     const fontBefore = (await settingsOf(tabB)).terminalFontSize;
     assert.equal(typeof fontBefore, "number", "tab A's save stored a font size");

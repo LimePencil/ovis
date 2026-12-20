@@ -351,8 +351,13 @@ async function foldedGroups(browser: import("playwright-core").Browser, url: str
         ["Claude Code", "Codex", "GitHub Copilot", "Antigravity", "Command Code", "Hermes"], `${width}px: a found agent's model and effort sit on its own row, under its name`);
       await closeSettings(page);
 
-      await page.goto(`${url}?settings=chat&section=chat-more`);
-      await page.getByRole("switch", { name: "Collapse work", exact: true }).waitFor();
+      const chatSettings = `${url}?settings=chat&section=chat-more`;
+      await page.goto(chatSettings);
+      const collapse = page.getByRole("group", { name: "Collapse work", exact: true });
+      await collapse.getByRole("button", { name: "Commands only", pressed: true }).waitFor();
+      await collapse.getByRole("button", { name: "Commands & updates" }).click();
+      await page.goto(chatSettings);
+      await collapse.getByRole("button", { name: "Commands & updates", pressed: true }).waitFor();
       assert.equal(await page.locator(".settings-body:not([hidden]) [data-section='conversation']").evaluate((group) => document.activeElement === group), true, `${width}px: chat-more lands on Conversation`);
       await closeSettings(page);
 

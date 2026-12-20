@@ -322,6 +322,7 @@ describe("settings saved across app versions", () => {
     ["composerAttachLongPaste", "ovis:composer-attach-long-paste", true, false],
     ["expandThinking", "ovis:expand-thinking", false, true],
     ["foldWork", "ovis:fold-work", true, false],
+    ["foldUpdates", "ovis:fold-updates", false, true],
     ["filesPanel", "ovis:files-panel", false, true],
     ["reuseExternalLinkTab", "ovis:reuse-external-link-tab", false, true],
   ] satisfies SeparateSetting[];
@@ -620,7 +621,7 @@ it("accepts only booleans for switches and keeps device choices local", () => {
   const fresh = sanitizeSettings({});
   for (const key of [
     "releasePaneAway", "followHerdrFocus", "codexDrag", "sidebarPeek", "herdrPrefixKeys", "sidebarBackgroundWorkspaces",
-    "composerArtifacts", "composerPasteSend", "composerAttachLongPaste", "expandThinking", "foldWork", "keepScreenOn", "terminalKeyboardOnRequest",
+    "composerArtifacts", "composerPasteSend", "composerAttachLongPaste", "expandThinking", "foldWork", "foldUpdates", "keepScreenOn", "terminalKeyboardOnRequest",
     "terminalFoldKeyBar", "chatKeyRow", "terminalDoubleTapPaste", "keyBarHaptics", "terminalAttachButton", "showPullRequests",
   ] as const) {
     const initial = key === "foldWork" || key === "composerAttachLongPaste" || key === "showPullRequests";

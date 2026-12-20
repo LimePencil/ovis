@@ -26,11 +26,11 @@ export type TurnSegment =
   | { kind: "answer"; start: number; parts: TextPart[] };
 export type WorkSegment = Extract<TurnSegment, { kind: "work" }>;
 
-export function turnSegments(parts: ConversationPart[], agent?: string | null): TurnSegment[] {
+export function turnSegments(parts: ConversationPart[], separateUpdates = false): TurnSegment[] {
   const segments: TurnSegment[] = [];
   parts.forEach((part, index) => {
     const last = segments.at(-1);
-    if (agent === "codex" && isProse(part) && part.phase === "commentary") {
+    if (separateUpdates && isProse(part) && part.phase === "commentary") {
       if (last?.kind === "commentary") last.parts.push(part);
       else segments.push({ kind: "commentary", start: index, parts: [part] });
     } else if (isAnswer(part)) {

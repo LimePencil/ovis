@@ -206,6 +206,7 @@ export interface Settings {
   showThinking: boolean;
   expandThinking: boolean;
   foldWork: boolean;
+  foldUpdates: boolean;
   keepScreenOn: boolean;
   language: LanguageSetting;
   alertsOn: boolean;
@@ -351,6 +352,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showThinking: false,
   expandThinking: false,
   foldWork: true,
+  foldUpdates: false,
   keepScreenOn: false,
   language: "system",
   alertsOn: true,
