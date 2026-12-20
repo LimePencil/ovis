@@ -58,7 +58,7 @@ export function ChatPage() {
         </SettingsRow>}
         <SettingsRow icon={ListCollapse} label={t("Collapse work")} description={t("On this device, fold commands, file reads and edits as they run. Commands & updates also folds messages the agent marks as progress. Expand the row to read them.")} wide reset={["foldWork", "foldUpdates"]}>
           <Segmented label={t("Collapse work")} value={!settings.foldWork ? "off" : settings.foldUpdates ? "updates" : "commands"}
-            onChange={(mode) => update({ foldWork: mode !== "off", foldUpdates: mode === "updates" })}
+            onChange={(mode) => update(() => ({ foldWork: mode !== "off", foldUpdates: mode === "updates" }))}
             options={[{ value: "off", label: t("Off") }, { value: "commands", label: t("Commands only") }, { value: "updates", label: t("Commands & updates") }] as const} />
         </SettingsRow>
       </SettingsGroup>
