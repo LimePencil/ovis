@@ -61,7 +61,7 @@ export const CHAT_KO: Record<string, string> = {
   "thinking": "생각",
   "Working…": "작업 중…",
   "Waiting for background tasks…": "백그라운드 작업을 기다리는 중…",
-  "Codex recap": "Codex 요약",
+  "{agent} recap": "{agent} 요약",
   "Next step": "다음 단계",
   "Worked": "작업함",
   "Copy as markdown": "마크다운으로 복사",

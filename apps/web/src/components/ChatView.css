@@ -159,7 +159,7 @@
 
 .chat-inline-error { color: var(--status-blocked); }
 
-.chat-codex-recap {
+.chat-agent-recap {
   display: grid;
   gap: var(--space-2);
   margin: 0;
@@ -170,9 +170,9 @@
   overflow-wrap: anywhere;
 }
 
-.chat-codex-recap dt,
-.chat-codex-recap dd { display: inline; margin: 0; }
-.chat-codex-recap dt { color: var(--text-dim); font-weight: var(--fw-semibold); margin-inline-end: var(--space-1); }
+.chat-agent-recap dt,
+.chat-agent-recap dd { display: inline; margin: 0; }
+.chat-agent-recap dt { color: var(--text-dim); font-weight: var(--fw-semibold); margin-inline-end: var(--space-1); }
 
 /* --- Markdown prose typography, image slots, tables, and chat style presets --- */
 
