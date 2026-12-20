@@ -52,6 +52,9 @@ import { createSkillMatcher } from "../lib/skillMentions.ts";
 import { endsWithTurn, stoppedTurn, type TurnIdentity } from "../lib/compose.ts";
 import { afterMove, moveCommand, type HistoryMove, outcomeRows } from "../lib/outcomeChip.ts";
 import { usePaneCommands } from "../lib/usePaneCommands.ts";
+import { parseCodexRecap, type CodexRecap } from "../lib/codexRecap.ts";
+import type { GhosttyTerminal } from "../lib/ghostty/terminal.ts";
+import { frameRows } from "../lib/terminalScreen.ts";
 
 const SCROLL_INPUT_MS = 500;
 // Without a reader input event or a known layout correction, an upward scroll must leave
@@ -98,6 +101,33 @@ function ChatActivityLine({ className, reserved, label, elapsed = false, started
   </p>;
 }
 
+function LiveCodexRecap({ terminal }: { terminal: GhosttyTerminal }) {
+  const t = useT();
+  const [recap, setRecap] = useState<CodexRecap | null>(null);
+  useLayoutEffect(() => {
+    let frame: number | null = null;
+    const read = () => {
+      frame = null;
+      const next = parseCodexRecap(frameRows(terminal), terminal.rows);
+      setRecap((current) => next?.summary === current?.summary && next?.next === current?.next ? current : next);
+    };
+    const schedule = () => { frame ??= requestAnimationFrame(read); };
+    const parsed = terminal.onWriteParsed(schedule);
+    const resized = terminal.onResize(schedule);
+    read();
+    return () => {
+      parsed.dispose();
+      resized.dispose();
+      if (frame !== null) cancelAnimationFrame(frame);
+    };
+  }, [terminal]);
+  if (recap === null) return null;
+  return <dl className="chat-codex-recap">
+    <div><dt>{t("Codex recap")}</dt> <dd dir="auto">{recap.summary}</dd></div>
+    {recap.next && <div><dt>{t("Next step")}</dt> <dd dir="auto">{recap.next}</dd></div>}
+  </dl>;
+}
+
 /**
  * How long herdr's status may still say working after a turn's final answer is drawn: it trailed the
  * transcript by 100–400 ms at the Claude Code turn ends measured. Twice the longest, and still short
@@ -134,6 +164,7 @@ export interface ChatViewProps {
   connected: boolean;
   ended: boolean;
   agent: string | null;
+  codexRecapTerminal?: GhosttyTerminal | null;
   agentStatus?: AgentStatus | undefined;
   backgroundWait?: boolean;
   /** no composer stands under this chat (an observer's view, a secret prompt): its tasks chip cannot say that the turn waits on background work, so the transcript's last line does */
@@ -176,7 +207,7 @@ export interface ChatViewProps {
 const NO_ROWS: readonly Pick<PendingMessage, "id" | "state">[] = [];
 
 
-export const ChatView = memo(function ChatView({ paneId, presentationKey, finishEpoch, finishId, active = true, visible: paneVisible = true, pageScroll, refreshKey, invalidationKey = 0, onConversationWatch, onConversationDelta, conversationPushes = false, onTerminalOutput, sentKey = 0, unsentKey = 0, pendingRows = NO_ROWS, localSend, navigation, connected, ended, agent, agentStatus, backgroundWait = false, backgroundWaitLine = false, agentSession = null, agentSessionLastSeen = false, onMetadata, onRead, greeted = false, onPrompt, onSuggestion, onRestored, promptRefreshKey = 0, approvalReflowRevision = 0, approvalReflowPromptId, refreshingApproval = false, onApprovalReflowRead, pendingAnswer = null, onPendingAnswerDone, promptDock = null, onPromptAnswered, title = null, onOpenTerminal, covered = false, interactive = false, watching = false, quotable = false, cwd = null, promptContext = null, onCloseSearch, onAnswerMayRemain }: ChatViewProps) {
+export const ChatView = memo(function ChatView({ paneId, presentationKey, finishEpoch, finishId, active = true, visible: paneVisible = true, pageScroll, refreshKey, invalidationKey = 0, onConversationWatch, onConversationDelta, conversationPushes = false, onTerminalOutput, sentKey = 0, unsentKey = 0, pendingRows = NO_ROWS, localSend, navigation, connected, ended, agent, codexRecapTerminal = null, agentStatus, backgroundWait = false, backgroundWaitLine = false, agentSession = null, agentSessionLastSeen = false, onMetadata, onRead, greeted = false, onPrompt, onSuggestion, onRestored, promptRefreshKey = 0, approvalReflowRevision = 0, approvalReflowPromptId, refreshingApproval = false, onApprovalReflowRead, pendingAnswer = null, onPendingAnswerDone, promptDock = null, onPromptAnswered, title = null, onOpenTerminal, covered = false, interactive = false, watching = false, quotable = false, cwd = null, promptContext = null, onCloseSearch, onAnswerMayRemain }: ChatViewProps) {
   const t = useT();
   const { fetchPaneConversation, peekPaneConversation, fetchPanePromptState, fetchPaneTranscript } = useMachineApi();
   const { showThinking, expandThinking, foldWork, autoTabNames: autoTabNamesSetting } = useSettingsSelector(
@@ -931,11 +962,12 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
         {t("Showing the last session OpenCode reported in this pane. OpenCode may show another one now.")}
         {openTerminal && <> <button type="button" className={CHAT_OUTCOME_ACTION_CLS} onClick={openTerminal}>{t("Open Terminal to confirm")}</button></>}
       </p>}
+      {visible && codexRecapTerminal !== null && <LiveCodexRecap terminal={codexRecapTerminal} />}
       {ended && <p className="chat-endcap self-center m-0 text-text-dim text-xs w-full flex items-center gap-[var(--space-2)] before:content-[''] before:flex-1 before:border-t-[length:var(--hairline)] before:border-t-border after:content-[''] after:flex-1 after:border-t-[length:var(--hairline)] after:border-t-border">{t("terminal ended")}</p>}
   </>, [paneId, waitWords, sentWaiting, state.source, state.unavailable, waitKey, agent, workStatus, openTerminal, error,
     waiting, errorStatus, retryRead, loaded, stale, showActivity, activity, workBlockLive, activityClass,
     activityReserved, answerOnlyLive, showBackgroundWait, empty, prompt, greeted, blank,
-    ended, agentSessionLastSeen, agentSession, state.openCodeSession, interactive, watching, t]);
+    ended, agentSessionLastSeen, agentSession, state.openCodeSession, interactive, watching, visible, codexRecapTerminal, t]);
   const transcript = useMemo(() => ChatTimeline === null ? null : <ChatTimeline
     rows={listRows}
     positions={rowPositions}

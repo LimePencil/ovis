@@ -776,6 +776,9 @@ export function PaneTerminal({
   const onSendClaim = useCallback((delta: 1 | -1) => setClaims((current) => current + delta), []);
   const composerMounted = chatComposerMounted({ presented, paneId, chatMounted, secretActive, observing, ended });
   const chatAgent = agent ?? (chatMetadata?.pane === paneId && chatMetadata.source === "gemini-transcript" ? "gemini" : null);
+  const codexRecapTerminal = agent === "codex" && presented && shown && chatView
+    && connected && outputReady && parsedTarget === outputTarget && !outputError && !unsupported
+    && !secretActive && !held && !released && !ended ? terminal : null;
   const greetingDue = presented && chatView && paneId !== null && agent !== null && !secretActive && !observing && !ended && claims === 0
     && showsGreeting({ memory: greetingMemory(paneStorageId(machineId, paneId)), agentStatus, queued: queued.length + pending.length, folder });
   const greeted = greetingDue && greetingRoom;
@@ -968,6 +971,7 @@ export function PaneTerminal({
             connected={connected}
             ended={ended}
             agent={chatAgent}
+            codexRecapTerminal={codexRecapTerminal}
             agentStatus={agentStatus}
             backgroundWait={backgroundWait}
             backgroundWaitLine={!composerMounted}
