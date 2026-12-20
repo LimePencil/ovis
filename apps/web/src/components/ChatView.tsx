@@ -2,7 +2,7 @@ import { isAgentAtRest, isAgentBusy } from "../../../../packages/protocol/agent-
 import { layoutScroll } from "../lib/layoutScroll.ts";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowDown } from "lucide-react";
+import { ArrowDown, CornerDownRight, History } from "lucide-react";
 
 import "./ChatView.css";
 // the timeline's styles stay in the entry: its chunk loads apart (chatTimelineLoader.ts), but
@@ -930,14 +930,20 @@ export const ChatView = memo(function ChatView({ paneId, presentationKey, finish
           ? <ChatActivityLine className={activityClass} reserved={activityReserved} label={activity === "thinking" ? t("Thinking…") : t("Working…")} elapsed startedAt={lastShownTurn?.ts ?? null} />
           : <PendingWorkHead className={activityClass} reserved={activityReserved} title={activity === "thinking" ? t("Thinking…") : t("Working…")} />)}
       {showBackgroundWait && <ChatActivityLine className={activityClass} reserved={activityReserved} label={t("Waiting for background tasks…")} />}
-      {loaded && empty && error === null && prompt === null && activity === "idle" && !showBackgroundWait && !(greeted && blank) && sentWaiting.length === 0 && <div className="chat-empty"><AgentMark agent={agent ?? "agent"} size={32} /><p>{t("No conversation yet — say something below")}</p></div>}
+      {loaded && empty && recap === null && error === null && prompt === null && activity === "idle" && !showBackgroundWait && !(greeted && blank) && sentWaiting.length === 0 && <div className="chat-empty"><AgentMark agent={agent ?? "agent"} size={32} /><p>{t("No conversation yet — say something below")}</p></div>}
       {(agentSessionLastSeen || (state.openCodeSession !== undefined && state.openCodeSession !== agentSession)) && loaded && !empty && !ended && <p className="chat-inline-state chat-last-seen" role="status">
         {t("Showing the last session OpenCode reported in this pane. OpenCode may show another one now.")}
         {openTerminal && <> <button type="button" className={CHAT_OUTCOME_ACTION_CLS} onClick={openTerminal}>{t("Open Terminal to confirm")}</button></>}
       </p>}
       {visible && recap !== null && prompt === null && agent !== null && <dl className="chat-agent-recap">
-        <div><dt>{t("{agent} recap", { agent: agentDisplayName(agent) })}</dt> <dd dir="auto">{recap.summary}</dd></div>
-        {recap.next && <div><dt>{t("Next step")}</dt> <dd dir="auto">{recap.next}</dd></div>}
+        <div>
+          <dt><History aria-hidden="true" />{t("{agent} recap", { agent: agentDisplayName(agent) })}</dt>
+          <dd dir="auto">{recap.summary}</dd>
+        </div>
+        {recap.next && <div>
+          <dt><CornerDownRight aria-hidden="true" />{t("Next step")}</dt>
+          <dd dir="auto">{recap.next}</dd>
+        </div>}
       </dl>}
       {ended && <p className="chat-endcap self-center m-0 text-text-dim text-xs w-full flex items-center gap-[var(--space-2)] before:content-[''] before:flex-1 before:border-t-[length:var(--hairline)] before:border-t-border after:content-[''] after:flex-1 after:border-t-[length:var(--hairline)] after:border-t-border">{t("terminal ended")}</p>}
   </>, [paneId, waitWords, sentWaiting, state.source, state.unavailable, waitKey, agent, workStatus, openTerminal, error,

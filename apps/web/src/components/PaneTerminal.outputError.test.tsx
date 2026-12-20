@@ -222,7 +222,7 @@ describe("PaneTerminal output overload banner visibility (#5298)", () => {
     } finally { await page.render(null); setTransport(before); list.mockRestore(); }
   });
 
-  const renderCodex = (target: string | null, status: "idle" | "blocked" = "blocked", view: "chat" | "terminal" = "chat") => page.render(
+  const renderCodex = (target: string | null, status: "idle" | "working" | "blocked" = "blocked", view: "chat" | "terminal" = "chat") => page.render(
     <SettingsProvider><MachineSessionsProvider machineIds={["local"]} sessions={sessions}>
       <PaneTerminal paneId="p1" terminalId="p1:term" agent="codex" agentStatus={status} view={view} active codexTarget={target}
         terminalFontSize={13} terminalWheelSpeed={1} terminalFontFamily="monospace" colors={COLORS} />
@@ -311,6 +311,11 @@ describe("PaneTerminal output overload banner visibility (#5298)", () => {
       `\x1b[2J\x1b[H  ↳ Recap: ${summary}\r\n           Next: ${next}\r\n\r\n› Ask Codex\r\n\r\n  GPT-6 · demo`;
     const recap = () => [...page.container.querySelectorAll(".chat-agent-recap dd")].map(node => node.textContent);
     await write(screen("First recap", "First task"));
+    expect(recap()).toEqual(["First recap", "First task"]);
+    expect([...page.container.querySelectorAll(".chat-agent-recap dt")].map(node => node.textContent)).toEqual(["Codex recap", "Next step"]);
+    await renderCodex("first", "working");
+    expect(recap()).toEqual([]);
+    await renderCodex("first", "idle");
     expect(recap()).toEqual(["First recap", "First task"]);
     await renderCodex("second", "idle");
     expect(recap()).toEqual([]);

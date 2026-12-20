@@ -814,7 +814,7 @@ export function PaneTerminal({
   const onSendClaim = useCallback((delta: 1 | -1) => setClaims((current) => current + delta), []);
   const composerMounted = chatComposerMounted({ presented, paneId, chatMounted, secretActive, observing, ended });
   const chatAgent = agent ?? (chatMetadata?.pane === paneId && chatMetadata.source === "gemini-transcript" ? "gemini" : null);
-  const recapShown = presented && shown && chatView && chatPrompt?.pane !== paneId;
+  const recapShown = presented && shown && chatView && chatPrompt?.pane !== paneId && agentStatus !== "working";
   const recapTerminal = connected && outputReady && parsedTarget === outputTarget && !outputError && !unsupported
     && !secretActive && !held && !released && !ended ? terminal : null;
   const chatSession = codexTarget ?? agentSession;

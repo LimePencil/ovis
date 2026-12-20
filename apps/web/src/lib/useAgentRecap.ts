@@ -27,6 +27,8 @@ export function useAgentRecap(terminal: GhosttyTerminal | null, target: string, 
   const [recap, setRecap] = useState<AgentRecap | null>(null);
   useLayoutEffect(() => {
     if (!terminal || !supportsAgentRecap(agent)) return;
+    // Remember a change of selection even in Terminal, without following its output there.
+    if (!watching && selection.current?.session === session) return;
     let frame: number | null = null;
     let written = false;
     const readSelection = (wrote: boolean): AgentRecap | null => {
@@ -72,5 +74,5 @@ export function useAgentRecap(terminal: GhosttyTerminal | null, target: string, 
       if (frame !== null) cancelAnimationFrame(frame);
     };
   }, [terminal, target, agent, session, watching]);
-  return terminal && watching ? recap : null;
+  return terminal && watching && supportsAgentRecap(agent) ? recap : null;
 }
