@@ -133,8 +133,8 @@ export const DEFAULT_SUBJECT = "https://github.com/ovis-sh/ovis";
 /**
  * The largest encrypted body the phone app's push relay passes on (apps/push-relay/worker.ts `push`): it
  * base64s the body into `{"aps":{"alert":{"body":FALLBACK_BODY},"mutable-content":1},"ovis":"…"}`,
- * 74 bytes besides the base64, and answers 413 when that is over MAX_APNS_BYTES, 4,096 (FCM's
- * limit too). floor((4096 - 74) / 4) * 3 = 3,015.
+ * 73 bytes besides the base64, and answers 413 when that is over MAX_APNS_BYTES, 4,096 (FCM's
+ * limit too). floor((4096 - 73) / 4) * 3 = 3,015.
  */
 export const RELAY_MAX_BODY_BYTES = 3015;
 export const RELAY_ENDPOINT_PATH = /^\/v1\/push\/[^/]+$/;
@@ -288,6 +288,7 @@ export interface PushService {
    * herdr-core is told that the finish is seen, and answers with a status.
    */
   finishRead(paneId: string, how: { shown: boolean; marked: boolean }, machineId?: string): void;
+  /** the pane's terminal ended by itself: told of a pane an agent runs or ran in, not of a plain shell (agent-panes.ts) */
   onEnded(paneId: string, machineId?: string): Promise<void>;
   /** every terminal of the PC lost its program at once (herdr-core's holder died): one alert for the PC, as an ended one */
   onTerminalsLost(machineId?: string): Promise<void>;
