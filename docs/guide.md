@@ -532,6 +532,14 @@ A finish is not sent once you opened its pane, or touched a key or the pointer i
 window itself says nothing of a terminal that ends after a short turn, unless **Any turn finished** is on. Each pane
 keeps one alert: a new one replaces its last.
 
+An agent that another agent gave a task (`ovis sdk`, **tasks**) alerts you of its questions and errors, not of its finish:
+the agent that gave the task has the report, goes on with it, and alerts you when it finishes, however short that turn was.
+If it rests for five minutes without that, as it did not go on or stopped on an error, the worker's own finish alerts you.
+While it waits for another agent it gave a task, those five minutes begin once that one stops or its task ends. A finish
+of a turn you typed into, one without a report, and one whose agent was closed before you saw it finish alert you as well.
+Turn on **Task for another agent finished** under **Settings → Alerts** to hear of each. The sidebar shows every finish as
+before.
+
 An alert for an approval or a question with two short options (**Allow** / **Deny**, **Yes** /
 **No**) carries them as buttons on desktop browsers and Android: a tap answers it without opening
 the app, unless the question changed or was answered elsewhere meanwhile. Other questions, and
