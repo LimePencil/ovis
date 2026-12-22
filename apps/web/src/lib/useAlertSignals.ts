@@ -9,7 +9,7 @@ import type { SelectionMark } from "./selectionMark.ts";
 import { alertIsOver, alertPcAllowed, closeAlerts, dismissedAlertStatus, dismissPaneNotifications, alertStatus, alertsAllow, paneAlertsMuted, showPaneEndedNotification, showPaneStatusNotification, showTerminalsLostNotification } from "./notifications.ts";
 import { shownPaneMutes as currentPaneMutes, subscribeShownPaneMutes as subscribePaneMutes } from "./otherPcMutes.ts";
 import type { NotificationTarget } from "./notificationTarget.ts";
-import { pageInUse } from "./presence.ts";
+import { pageInFront } from "./presence.ts";
 import { machineOnline } from "./relay/pcSession.ts";
 import { dismissDroplet, dropletAllows, endedTurn, isNews, seedStatuses, showDroplet, trackTurn, type DropletKind } from "./droplet.ts";
 import { canPlayAlertSound, playAlertSound, recheckAlertSounds, unlockAlertSound, type AlertSoundKind } from "./alertSound.ts";
@@ -105,7 +105,7 @@ export function useAlertSignals({ locked, settings, selectionRef, drawerOpenRef,
     const shown = (open.machineId === machine.id && open.paneId === pane.pane_id) || (splitShownRef.current && splitShows(splitRef.current, { machineId: machine.id, paneId: pane.pane_id }));
     if (document.visibilityState === "visible" && shown && !drawerOpenRef.current) {
       // read here, so another window of Ovis has nothing to say about it either
-      if (pageInUse()) alertTurns.current?.heard(key, kind);
+      if (pageInFront()) alertTurns.current?.heard(key, kind);
       return;
     }
     if (canPlayAlertSound()) alertTurns.current?.chime(key, kind);
