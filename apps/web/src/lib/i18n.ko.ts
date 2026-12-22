@@ -25,6 +25,7 @@ import { MOVE_SUGGESTION_KO } from "./i18n/move-suggestion.ko.ts";
 import { STOPPED_SESSIONS_KO } from "./i18n/stopped-sessions.ko.ts";
 import { BROWSER_KO } from "./i18n/browser.ko.ts";
 import { APP_NAMES_KO } from "./i18n/app-names.ts";
+import { HOME_REFUSALS_KO } from "./i18n/home-refusals.ko.ts";
 
 /**
  * Korean for every `t("…")` in apps/web/src/ that no part in lib/i18n/ holds: keys more than one feature
@@ -240,7 +241,7 @@ const BASE: Record<string, string> = {
   "{where} cannot be reached from this web server: check the network.": "이 웹 서버에서 {where}에 닿을 수 없습니다. 네트워크를 확인하세요.",
   "{where} did not accept this web server's SSH key or password.": "{where}이(가) 이 웹 서버의 SSH 키나 비밀번호를 받아들이지 않았습니다.",
   "This PC's bridge registration at {path} is a link, or other users could change it, so Ovis did not trust it. Fix the permissions on {path}: owned by you, not writable by group or others, and not a link.": "이 PC의 브리지 등록 파일 {path}이(가) 링크이거나 다른 사용자가 바꿀 수 있어서, Ovis가 신뢰하지 않았습니다. {path}의 권한을 고치세요: 내 소유이고, 그룹이나 다른 사용자가 쓸 수 없으며, 링크가 아니어야 합니다.",
-  "This PC's home folder {path} can be changed by other accounts, so Ovis did not trust it. Run chmod g-w,o-w ~ on that PC, then try again.": "이 PC의 홈 폴더 {path}을(를) 다른 계정이 바꿀 수 있어서, Ovis가 신뢰하지 않았습니다. 그 PC에서 chmod g-w,o-w ~ 를 실행한 뒤 다시 시도하세요.",
+  ...HOME_REFUSALS_KO,
   "Ovis cannot stop this PC's older bridge safely from here, because it cannot be sure the program it would stop is that bridge. Stop that bridge on the PC, then reconnect; herdr sessions keep running.": "Ovis는 이 PC의 이전 브리지를 여기서 안전하게 멈출 수 없습니다. 멈추려는 프로그램이 그 브리지인지 확신할 수 없기 때문입니다. 그 PC에서 브리지를 멈춘 뒤 다시 연결하세요. herdr 세션은 계속 돕니다.",
   "Browse files": "파일 찾아보기",
   "Copy link": "링크 복사",

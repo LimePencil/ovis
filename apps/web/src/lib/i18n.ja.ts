@@ -25,6 +25,7 @@ import { MOVE_SUGGESTION_JA } from "./i18n/move-suggestion.ja.ts";
 import { STOPPED_SESSIONS_JA } from "./i18n/stopped-sessions.ja.ts";
 import { BROWSER_JA } from "./i18n/browser.ja.ts";
 import { APP_NAMES_JA } from "./i18n/app-names.ts";
+import { HOME_REFUSALS_JA } from "./i18n/home-refusals.ja.ts";
 
 /**
  * Japanese for every `t("…")` in apps/web/src/ that no part in lib/i18n/ holds: keys more than one feature
@@ -242,7 +243,7 @@ const BASE: Record<string, string> = {
   "{where} cannot be reached from this web server: check the network.": "このウェブサーバーから {where} に到達できません。ネットワークを確認してください。",
   "{where} did not accept this web server's SSH key or password.": "{where} がこのウェブサーバーの SSH 鍵またはパスワードを受け付けませんでした。",
   "This PC's bridge registration at {path} is a link, or other users could change it, so Ovis did not trust it. Fix the permissions on {path}: owned by you, not writable by group or others, and not a link.": "この PC のブリッジ登録 {path} はリンクか、ほかのユーザーが変更できるため、Ovis は信頼しませんでした。{path} の権限を直してください: 自分の所有で、グループやほかのユーザーが書き込めず、リンクではないこと。",
-  "This PC's home folder {path} can be changed by other accounts, so Ovis did not trust it. Run chmod g-w,o-w ~ on that PC, then try again.": "この PC のホームフォルダー {path} はほかのアカウントが変更できるため、Ovis は信頼しませんでした。その PC で chmod g-w,o-w ~ を実行してから、もう一度お試しください。",
+  ...HOME_REFUSALS_JA,
   "Ovis cannot stop this PC's older bridge safely from here, because it cannot be sure the program it would stop is that bridge. Stop that bridge on the PC, then reconnect; herdr sessions keep running.": "Ovis はこの PC の古いブリッジをここから安全に停止できません。停止しようとするプログラムがそのブリッジだと確かめられないためです。その PC でブリッジを停止してから再接続してください。herdr のセッションは実行されたままです。",
   "Browse files": "ファイルを参照",
   "Copy link": "リンクをコピー",

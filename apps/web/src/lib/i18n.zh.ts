@@ -25,6 +25,7 @@ import { MOVE_SUGGESTION_ZH } from "./i18n/move-suggestion.zh.ts";
 import { STOPPED_SESSIONS_ZH } from "./i18n/stopped-sessions.zh.ts";
 import { BROWSER_ZH } from "./i18n/browser.zh.ts";
 import { APP_NAMES_ZH } from "./i18n/app-names.ts";
+import { HOME_REFUSALS_ZH } from "./i18n/home-refusals.zh.ts";
 
 /**
  * Simplified Chinese for every `t("…")` in apps/web/src/ that no part in lib/i18n/ holds: keys more than
@@ -244,7 +245,7 @@ const BASE: Record<string, string> = {
   "{where} cannot be reached from this web server: check the network.": "此 Web 服务器无法访问 {where}：请检查网络。",
   "{where} did not accept this web server's SSH key or password.": "{where} 未接受此 Web 服务器的 SSH 密钥或密码。",
   "This PC's bridge registration at {path} is a link, or other users could change it, so Ovis did not trust it. Fix the permissions on {path}: owned by you, not writable by group or others, and not a link.": "此 PC 的 bridge 注册文件 {path} 是一个链接，或者其他用户可以修改它，因此 Ovis 没有信任它。请修正 {path} 的权限：归你所有、组和其他用户不可写，并且不是链接。",
-  "This PC's home folder {path} can be changed by other accounts, so Ovis did not trust it. Run chmod g-w,o-w ~ on that PC, then try again.": "此 PC 的主文件夹 {path} 可以被其他账户修改，因此 Ovis 没有信任它。请在该 PC 上运行 chmod g-w,o-w ~，然后重试。",
+  ...HOME_REFUSALS_ZH,
   "Ovis cannot stop this PC's older bridge safely from here, because it cannot be sure the program it would stop is that bridge. Stop that bridge on the PC, then reconnect; herdr sessions keep running.": "Ovis 无法从这里安全地停止此 PC 上的旧 bridge，因为无法确定要停止的程序就是那个 bridge。请在该 PC 上停止这个 bridge，然后重新连接；herdr 会话会继续运行。",
   "Browse files": "浏览文件",
   "Copy link": "复制链接",

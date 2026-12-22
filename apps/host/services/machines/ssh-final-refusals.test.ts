@@ -9,7 +9,7 @@ import { exportPublicKey, generateKeyPair } from "../../../../packages/mux/relay
 import { BridgePins } from "./bridge-pins.ts";
 import { bridgeTransport } from "./bridge-proof.ts";
 import type { BridgeDescriptor } from "./bridge.ts";
-import { BridgePortTaken, bridgeUnreachable, HERDR_TOO_OLD, homeUnsafe, OWN_CHECK_RUNNING, OWN_OVIS_AWAY, OWN_OVIS_GONE, OWN_OVIS_UNANSWERED } from "./machine-setup.ts";
+import { BridgePortTaken, bridgeUnreachable, HERDR_TOO_OLD, HOME_REFUSALS, homeUnsafe, OWN_CHECK_RUNNING, OWN_OVIS_AWAY, OWN_OVIS_GONE, OWN_OVIS_UNANSWERED } from "./machine-setup.ts";
 import { verificationFailure } from "./machines-parts.ts";
 import { posixHost, refuseUnsafe, UNSUPPORTED_HOST } from "./remote-host.ts";
 
@@ -35,6 +35,7 @@ const NO_HOME = await posixHost.inspect({ run: async () => "Linux\nx86_64\n\n/.c
 /** Each as the code that raises it words it: a reworded one that sshAway no longer knows fails here. */
 const FINAL: readonly [string, () => string][] = [
   ["a home folder others can change, as the check printed it", () => thrown(() => refuseUnsafe(["HOMEUNSAFE /home/ann"]))],
+  ...HOME_REFUSALS.map((why): [string, () => string] => [`a home folder it did not trust, for its reason: ${why}`, () => thrown(() => refuseUnsafe(["HOMEUNSAFE /home/ann", `HOMEWHY ${why}`]))]),
   ["a registration others can change", () => thrown(() => refuseUnsafe(["UNSAFE /home/ann/.ovis/bridges"]))],
   ["a command its check needs that is missing", () => thrown(() => refuseUnsafe(["NOTOOL awk", "HOMEUNSAFE /home/ann"]))],
   ["a protected bridge that offers no protection now", () => thrown(() => bridgeTransport(descriptor({}), { channelPinned: true } as never))],
