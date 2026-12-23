@@ -638,7 +638,6 @@ jobs:
           path: |
             .ci/report.json
             .ci/**/*.log
-            .ci/queue-flakes/*.json
             .ci/browser-evidence/**/*.png
             .ci/browser-evidence/**/*.json
             .ci/browser-evidence/**/*.zip
@@ -711,7 +710,6 @@ jobs:
           path: |
             .ci/report.json
             .ci/**/*.log
-            .ci/queue-flakes/*.json
             .ci/config/herdr/sessions/*/test-server.log
           include-hidden-files: true
           if-no-files-found: ignore
@@ -774,7 +772,6 @@ jobs:
           path: |
             .ci/report.json
             .ci/browser-logs/**
-            .ci/queue-flakes/*.json
             .ci/browser-evidence/**/*.png
             .ci/browser-evidence/**/*.json
             .ci/browser-evidence/**/*.zip
@@ -862,7 +859,6 @@ jobs:
           path: |
             .ci/report.json
             .ci/browser-logs/**
-            .ci/queue-flakes/*.json
           include-hidden-files: true
           if-no-files-found: ignore
       - name: Preserve browser logs and evidence
@@ -873,7 +869,6 @@ jobs:
           path: |
             .ci/report.json
             .ci/browser-logs/**
-            .ci/queue-flakes/*.json
             .ci/browser-evidence/**/*.png
             .ci/browser-evidence/**/*.json
             .ci/browser-evidence/**/*.zip
