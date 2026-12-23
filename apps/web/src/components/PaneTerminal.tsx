@@ -96,7 +96,7 @@ import { usePanelLift } from "../lib/usePanelLift.ts";
 import { useKeyboardRequest } from "../lib/useKeyboardRequest.ts";
 import { useHeldDraftStore } from "../lib/useHeldDraftStore.ts";
 import { useKeyBarInput } from "../lib/useKeyBarInput.ts";
-import { tally, usageCounters, useShownCount } from "../lib/usageCounters.ts";
+import { AGENT_SEND_COUNTERS, tally, usageCounters, useShownCount } from "../lib/usageCounters.ts";
 import { useDoubleTapPaste } from "../lib/useDoubleTapPaste.ts";
 import { usePanePaging } from "../lib/usePanePaging.ts";
 import { useInputSlotLayout } from "../lib/useInputSlotLayout.ts";
@@ -921,6 +921,8 @@ export function PaneTerminal({
   const autoTabNamesRef = useRef(settings.autoTabNames);
   autoTabNamesRef.current = settings.autoTabNames;
   const noteSent = useCallback((pane: string, text: string) => {
+    const counted = AGENT_SEND_COUNTERS[agentRef.current ?? ""];
+    if (counted) tally(() => usageCounters.paneUse(counted, machineIdRef.current));
     if (autoTabNamesRef.current) learnFromSend(machineIdRef.current, pane, agentRef.current, text);
   }, []);
   const { composerSend, actOnPending, waitingAnswer } = useComposerSends({ onAnswerMayRemain: noteAnswerLeft, agent, agentStatus, codexTarget, claudeTarget, openCodeTarget, answerPanePrompt, answering, answerPending, draftHeldForRef, dropSecondEscape, ended, heldByOpenQueue, heldRef, inputAtRest, observeRef, paneId, paneRef, pendingAnswer, pendingScopeRef, queueOwner, queueStore, machineId, secretRef, setPendingAnswer, setPromptRefresh, settings, noteSent, socketRef, stillOpenNote, stillOpenNotedRef, stillOpenRef, submitComposerMessage, submitRetention, t, chatNavigation, setChatLocalSend, sessionRef });
@@ -962,6 +964,8 @@ export function PaneTerminal({
   const terminalKeyBarShown = presented && paneId !== null && !reading && !secretField && !observing && !chatView && (!foldKeys || keysOpen);
   const chatKeyBarShown = presented && paneId !== null && !readOnly && !secretField && !observing && chatView && coarse && settings.chatKeyRow && keyboardShown;
   const hasKeyBar = terminalKeyBarShown || chatKeyBarShown;
+  useShownCount("recap", shown && chatView && recap !== null, machineId);
+  useShownCount("letta_pane", shown && AGENT_SEND_COUNTERS[agent ?? ""] === "letta_send", machineId);
   useShownCount("chat_key_row", shown && chatKeyBarShown, machineId);
   useShownCount("terminal_password_field", shown && secretInput !== null, machineId);
   const countAttach = (): void => tally(() => usageCounters.paneUse("terminal_attach", machineId));
@@ -1191,7 +1195,7 @@ export function PaneTerminal({
           onToggleKeyboard: toggleKeyboard, keyboardOwner, keyboardDisabled: !connected || !inputReady || held || ended || viewOnly, keyboardRefused: composing || lineComposing || linePasting } : {})}
         {...(coarse && directTyping ? { onSend: () => pressKey({ type: "key", key: "Enter" }, false) } : {})}
         {...(coarse && directTyping && settings.terminalAttachButton ? { onAttach: () => { const target = attachTarget(); if (target !== null) countAttach(); return target; } } : {})}
-        replies={quickReplyButtons(settings)} onReply={sendReply} history={sentLines} onRecall={putInLine} onClearHistory={() => clearSentHistory(machineId)} onText={typeText} onUse={(own) => { if (own) tally(() => usageCounters.paneUse("key_bar_own_key", machineId)); }}
+        replies={quickReplyButtons(settings)} onReply={sendReply} history={sentLines} onRecall={(line) => { tally(() => usageCounters.paneUse("sent_message_pick", machineId)); putInLine(line); }} onClearHistory={() => clearSentHistory(machineId)} onText={typeText} onUse={(own) => { if (own) tally(() => usageCounters.paneUse("key_bar_own_key", machineId)); }}
         haptics={coarse && settings.keyBarHaptics} floating={floatingBar} active={active} onPanelTop={setPanelTop} />}
       {chatKeyBarShown && <KeyBar
         disabled={!connected || !inputReady || held || ended || viewOnly} onKey={pressKey} onUse={() => tally(() => usageCounters.paneUse("chat_key_row", machineId))} holdScope={`${paneStorageId(machineId, paneId)}:chat`}
