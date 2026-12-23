@@ -21,8 +21,13 @@ const CODE_FILE = /\.(?:[cm]?[jt]sx?)$/;
 const HOST_ROOTS = ["apps/host", "server", "packages/hc"];
 const INDEXED_SOURCE = /\.(?:[cm]?[jt]sx?|css)$/;
 const TEST_SOURCE = /\.(?:test|contract\.test)\.[cm]?[jt]sx?$/;
+/**
+ * A file's folder and name in a string that is a path and nothing else, or in two that are joined: a file the script
+ * reads or starts, not one in a message it shows or one it writes itself. An import is followed as one.
+ */
+const NAMED_FILE = /(?<!\b(?:from|import) |\bimport\(|\bwrite\w*\(join\(\w+, )["'`](?:[^"'`\s]*\/)?([^"'`\s/]+)(?:\/|["'`],\s*["'`])([^"'`\s/]+\.\w+)["'`]/g;
 /** CI's own script filters, which would narrow or empty the set this tool picked, and a reused check directory, whose herdr sessions the runner stops. */
-const CI_SELECTION = ["BROWSER_SHARD", "BROWSER_EXCLUDE", "BROWSER_LIVE_ONLY", "CHECK_DIR"];
+const CI_SELECTION = ["BROWSER_SHARD", "BROWSER_EXCLUDE", "CHECK_DIR"];
 /** A live herdr or herdr-core session's variables, which a check must never inherit. */
 export const LIVE_HERDR: readonly string[] = ["HERDR_SOCKET", "HERDR_SOCKET_PATH", "HERDR_SESSION", "HERDR_ENV", "HERDR_PANE_ID", "HERDR_TAB_ID", "HERDR_WORKSPACE_ID", "HERDR_CONFIG_PATH", "HERDR_TEST_LIVE", "HC_SOCKET", "HC_SESSION", "OVIS_ALLOW_LIVE_HERDR"];
 
@@ -225,7 +230,8 @@ export function extractCouplingTokens(text: string): Set<string> {
   return tokens;
 }
 
-function directRelativeImports(root: string, file: string, text: string): string[] {
+/** The files of this repository that `file` loads: by a relative path, by a package's name ("@ovis/sdk/host" is packages/sdk/host.ts), or by the URL of a worker. */
+export function importedFiles(root: string, file: string, text: string): string[] {
   if (!CODE_FILE.test(file)) return [];
   let scanned: { path: string }[] = [];
   try {
@@ -233,11 +239,12 @@ function directRelativeImports(root: string, file: string, text: string): string
   } catch {
     return [];
   }
+  const urls = [...text.matchAll(/new URL\(\s*["'`]([^"'`$]+)["'`]\s*,\s*import\.meta\.url/g)].map((match) => ({ path: match[1]! }));
   const resolved: string[] = [];
-  for (const { path: raw } of scanned) {
+  for (const { path: raw } of [...scanned, ...urls]) {
     const clean = raw.replace(/[?#].*$/, "");
-    if (!clean.startsWith(".")) continue;
-    const base = resolve(root, posix.dirname(file), clean);
+    if (!/^(?:\.|@ovis\/)/.test(clean)) continue;
+    const base = clean.startsWith("@ovis/") ? resolve(root, "packages", clean.slice("@ovis/".length)) : resolve(root, posix.dirname(file), clean);
     const hit = [base, `${base}.ts`, `${base}.tsx`, join(base, "index.ts"), join(base, "index.tsx"), base.replace(/\.js$/, ".ts")]
       .find((candidate) => existsSync(candidate) && statSync(candidate).isFile());
     if (hit !== undefined) resolved.push(toPosix(relative(root, hit)));
@@ -258,6 +265,7 @@ interface RepoIndex {
   readonly scriptFiles: ReadonlyMap<string, ReadonlySet<string>>;
   readonly scriptDirectTargets: ReadonlyMap<string, ReadonlySet<string>>;
   readonly scriptTokens: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly scriptReads: ReadonlyMap<string, ReadonlySet<string>>;
   readonly sourceTokens: ReadonlyMap<string, ReadonlySet<string>>;
   readonly tokenDocFreq: ReadonlyMap<string, number>;
   readonly importersOf: ReadonlyMap<string, readonly string[]>;
@@ -290,13 +298,12 @@ function buildIndex(root: string): RepoIndex {
   const importsIn = (rel: string): string[] => {
     const cached = importCache.get(rel);
     if (cached !== undefined) return cached;
-    const list = directRelativeImports(root, rel, readText(rel));
+    const list = importedFiles(root, rel, readText(rel));
     importCache.set(rel, list);
     return list;
   };
 
-  const sources = ["apps/web/src", ...HOST_ROOTS, "packages/protocol", "packages/crypto", "packages/mux", "packages/ghostty-wasm", "packages/account", "apps/web/site/demo"]
-    .flatMap((dir) => walkFiles(root, dir))
+  const sources = [...new Set(["apps/web/src", ...HOST_ROOTS, "packages", "apps/web/site/demo"].flatMap((dir) => walkFiles(root, dir)))]
     .filter((file) => INDEXED_SOURCE.test(file) && !TEST_SOURCE.test(file));
 
   const sourceTokens = new Map<string, Set<string>>();
@@ -317,6 +324,7 @@ function buildIndex(root: string): RepoIndex {
   const scriptFiles = new Map<string, ReadonlySet<string>>();
   const scriptDirectTargets = new Map<string, ReadonlySet<string>>();
   const scriptTokens = new Map<string, ReadonlySet<string>>();
+  const scriptReads = new Map<string, ReadonlySet<string>>();
 
   for (const script of scripts) {
     const ownScripts = new Set<string>([script]);
@@ -348,17 +356,24 @@ function buildIndex(root: string): RepoIndex {
         const child = `scripts/${match[1]!}`;
         if (existsSync(join(root, child))) follow(child);
       }
+      // a folder it reads whole, whose files it names as it runs
+      for (const match of text.matchAll(/join\(import\.meta\.dir,\s*["']([\w-]+)["']\)/g)) {
+        for (const file of walkFiles(root, `scripts/${match[1]!}`)) if (CODE_FILE.test(file)) follow(file);
+      }
     }
     const tokens = new Set<string>();
+    const reads = new Set<string>();
     for (const own of ownScripts) {
       for (const token of extractCouplingTokens(readText(own))) tokens.add(token);
+      for (const match of readText(own).matchAll(NAMED_FILE)) reads.add(`${match[1]!}/${match[2]!}`);
     }
     scriptFiles.set(script, ownScripts);
     scriptDirectTargets.set(script, direct);
     scriptTokens.set(script, tokens);
+    scriptReads.set(script, reads);
   }
 
-  return { scripts, demoSet, timings, scriptFiles, scriptDirectTargets, scriptTokens, sourceTokens, tokenDocFreq, importersOf };
+  return { scripts, demoSet, timings, scriptFiles, scriptDirectTargets, scriptTokens, scriptReads, sourceTokens, tokenDocFreq, importersOf };
 }
 
 const GUARD = "bun scripts/no-heavy-here.ts 'bun scripts/browser-checks.ts' && ";
@@ -398,6 +413,36 @@ function normalizeTarget(root: string, raw: string): { kind: "surface"; id: stri
     return { kind: "paths", paths: walkFiles(root, rel) };
   }
   return { kind: "paths", paths: [rel] };
+}
+
+/**
+ * The client and the code it shares with the server. What uses such a file leads to the features it can break; a server
+ * file's importers mostly lead to apps/host/index.ts, which says nothing: one that names no surface has none.
+ */
+export const CLIENT_CODE = /^(?:apps\/web\/src|packages\/(?!hc\/)[\w-]+)\//;
+
+/** The surfaces a file's own name belongs to. */
+function surfacesOf(path: string): string[] {
+  // The rules describe a host-relative feature; indexing and import resolution use the real path.
+  const featurePath = path.replace(/^apps\/host\//, "server/");
+  return BROWSER_SURFACES.filter((surface) => surface.sources.test(featurePath)).map((surface) => surface.id);
+}
+
+/** For a client file whose name belongs to no surface: those of the client files that load it, up each chain of importers to the first with one of its own. */
+function surfacesOfImporters(index: RepoIndex, path: string): Set<string> {
+  const found = new Set<string>();
+  const seen = new Set([path]);
+  const next = [path];
+  while (next.length > 0) {
+    for (const importer of index.importersOf.get(next.pop()!) ?? []) {
+      if (seen.has(importer) || !CLIENT_CODE.test(importer)) continue;
+      seen.add(importer);
+      const own = surfacesOf(importer);
+      if (own.length === 0) next.push(importer);
+      for (const id of own) found.add(id);
+    }
+  }
+  return found;
 }
 
 export function changedFiles(root = REPO, base?: string): string[] {
@@ -447,11 +492,9 @@ export function findBrowserChecks(targets: readonly string[], options: { root?: 
 
   const matchedSurfaces = new Set<string>(requestedSurfaces);
   for (const path of effectivePaths) {
-    // The rules describe a host-relative feature; indexing and import resolution use the real path.
-    const featurePath = path.replace(/^apps\/host\//, "server/");
-    for (const surface of BROWSER_SURFACES) {
-      if (surface.sources.test(featurePath) || surface.scripts.test(path)) matchedSurfaces.add(surface.id);
-    }
+    const own = surfacesOf(path);
+    for (const id of own.length > 0 || !CLIENT_CODE.test(path) ? own : surfacesOfImporters(index, path)) matchedSurfaces.add(id);
+    for (const surface of BROWSER_SURFACES) if (surface.scripts.test(path)) matchedSurfaces.add(surface.id);
   }
 
   // A change strictly inside server/ cannot reach demo-only browser scripts (ci-browser-parallel.ts).
@@ -511,6 +554,9 @@ export function findBrowserChecks(targets: readonly string[], options: { root?: 
       } else if (direct.has(path)) {
         score += 45;
         reasons.push(`imports ${path}`);
+      } else if (index.scriptReads.get(script)!.has(path.split("/").slice(-2).join("/"))) {
+        score += 45;
+        reasons.push(`reads ${path}`);
       }
     }
     for (const hop of oneHopTargets) {
