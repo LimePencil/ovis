@@ -260,7 +260,7 @@ export function createNext(runtime: Runtime, folder: string | null = null, host:
   }
 
   async function commands(pane: string): Promise<Response> {
-    const known = await Promise.all([runtime.state(pane), runtime.running(pane)]).then(([state, { folder }]) => state && agentOf(state.agent)?.commands?.(isAbsolute(folder) ? folder : homedir())).catch(() => null);
+    const known = await chats.find(pane).then(({ agent, folder, processes, chat }) => agent?.commands?.(isAbsolute(folder) ? folder : homedir(), processes, chat?.record)).catch(() => null);
     return known ? Response.json({ commands: known } satisfies Commands) : failure(404, "not_found", `Nobody knows the commands of ${pane}`);
   }
 
