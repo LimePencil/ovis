@@ -90,6 +90,10 @@ export class ScriptedPc {
   /** What happens in the terminal when an answer or a message was typed. */
   onAnswer: (question: Question, answer: Answer) => void = (question) => { this.gone(keyOf(question)); };
   onMessage: (pane: string, message: Message) => void = () => {};
+  /** By pane, what stands in the line of its terminal; and what a stop gives back. */
+  readonly lines = new Map<string, string>();
+  back: { request: string; text: string }[] = [];
+  #put = { stop: "", line: "" };
   /** Every change asked of its tabs, and what happens then: the pane it made. */
   readonly layouts: Change[] = [];
   /** What it was told of the PCs it keeps: which, and what was to be done with it. */
@@ -379,6 +383,9 @@ export class ScriptedPc {
       if (open) return { request, result: "refused", why: "question" };
       const message = Message.parse(body);
       if (message.conversation && message.conversation !== this.#conversationOf(pane)) return { request, result: "refused", why: "conversation" };
+      const held = this.lines.get(pane);
+      if (held !== undefined && held !== message.over && (message.stop !== this.#put.stop || held !== this.#put.line)) return { request, result: "refused", why: "draft", draft: held };
+      if (this.lines.delete(pane)) this.typed.push(`${pane} clears ${held}`);
       this.typed.push(`${pane} gets ${[message.text, ...message.files].join(" ")}`);
       this.onMessage(pane, message);
     } else if (what === "model") {
@@ -390,6 +397,11 @@ export class ScriptedPc {
     } else {
       this.typed.push(`${pane} stops`);
       this.change(pane, { status: "idle" });
+      if (this.back.length > 0) {
+        this.#put = { stop: request, line: this.back.map(({ text }) => text).join(" ") };
+        this.lines.set(pane, this.#put.line);
+        return { request, result: "delivered", back: this.back.splice(0) };
+      }
     }
     return { request, result: "delivered" };
   }
