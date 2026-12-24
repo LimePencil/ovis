@@ -46,6 +46,8 @@ export interface Opened {
   pc: string;
   pane: string;
   agent: () => string | null;
+  /** Nothing is above what its agent shows (`Pane.whole`). */
+  whole: () => boolean;
   link: (target: Link) => void;
 }
 
@@ -102,7 +104,7 @@ export class TerminalBox {
   constructor(private readonly box: HTMLElement, private readonly host: HTMLElement, private readonly opened: Opened) {
     this.view = openTerminal(host, {
       font: settings.font, size: this.#size, lineHeight: settings.lineHeight, colors: colorsNow(), wheelSpeed: settings.wheelSpeed, pictures: settings.pictures ?? opened.keeps, touch,
-      pc: opened.pc, pane: opened.pane, agent: opened.agent, marksItself: () => MARK_THEMSELVES.has(opened.agent() ?? ""),
+      pc: opened.pc, pane: opened.pane, agent: opened.agent, whole: opened.whole, marksItself: () => MARK_THEMSELVES.has(opened.agent() ?? ""),
       key: () => true,
       held: () => this.#shown.latch.held,
       used: () => this.pressed(),
@@ -302,7 +304,7 @@ export class TerminalBox {
     if (!mouse) { this.#touch?.stop(); this.#finder.drop(); }
     if (!this.line.type(bytes, this.#shown.question !== null)) return;
     const [, turned, page] = this.opened.keeps ? [] : WHEEL.exec(new TextDecoder().decode(bytes)) ?? [];
-    if (turned || page) this.#up = Math.max(0, this.#up + (turned === "4" || page === "5" ? 1 : -1) * (page ? Math.ceil(this.view.rows / HERDR_MOUSE_SCROLL_LINES) : 1));
+    if (turned || page) this.#up = Math.max(0, this.#up + (turned === "4" || page === "5" ? 1 : -1) * (page ? Math.ceil(this.view.rows / (this.view.oneRow ? 1 : HERDR_MOUSE_SCROLL_LINES)) : 1));
     // who types is taken to the newest line by the runtime too
     else if (bytes[0] !== 0x1b) { this.#up = 0; this.#jumped = false; }
     this.#look();

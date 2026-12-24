@@ -56,9 +56,10 @@ const fingers = (page: Page, steps: readonly Record<number, At>[], ms = 16): Pro
   }
 }, { steps, ms });
 const middle = async (part: Locator): Promise<At> => { const { x, y, width, height } = (await part.boundingBox())!; return [x + width / 2, y + height / 2]; };
-const swipe = async (page: Page, by: number): Promise<void> => {
+/** With 50 ms from one place to the next it stands before it is lifted, and nothing glides on. */
+const swipe = async (page: Page, by: number, ms?: number): Promise<void> => {
   const [x, y] = await middle(canvas(page));
-  await fingers(page, Array.from({ length: 11 }, (_, step) => ({ 1: [x, y + by * step / 10] as At })));
+  await fingers(page, Array.from({ length: 11 }, (_, step) => ({ 1: [x, y + by * step / 10] as At })), ms);
 };
 /** Where a word is on the screen. */
 const wordAt = (page: Page, word: string): Promise<At> => face(page).evaluate((face, word) => {
@@ -592,6 +593,26 @@ export const TERMINAL_WAYS: Ways = {
     const wheel = [...terminal.typed.matchAll(/\p{Cc}\[<6([45])/gu)].map(([, down]) => down);
     equal(wheel.filter((down) => down === "4").length, wheel.filter((down) => down === "5").length);
     await gone(page.getByRole("button", { name: "To the newest" }));
+  } },
+
+  "Codex goes as far as the finger, where herdr has nothing above it": { async walk({ page, pc, open }) {
+    const terminal = pc.terminal("pay"), pane = { kind: "pane", id: "pay", title: "Stop double payments", folder: "/work", agent: { id: "codex", name: "Codex" }, status: "idle" } as const;
+    const turned = async (): Promise<number> => {
+      const before = terminal.typed.length;
+      await swipe(page, 200, 50);
+      await Bun.sleep(300);
+      return terminal.typed.slice(before).match(REPORTS)?.length ?? 0;
+    };
+    pc.put(pane);
+    terminal.print(`\x1b[?1049h${MOUSE}$ `);
+    await open(TERMINAL);
+    await shows(page, "$");
+    const old = await turned();
+    pc.put({ ...pane, whole: true });
+    await Bun.sleep(300);
+    const own = await turned();
+    // herdr goes three rows for each, and Codex one
+    ok(old > 0 && own > 2 * old, `${old} and then ${own} turns`);
   } },
 
   "two fingers change the letters, which stay so once they are lifted, and one on the keys ends what another does": { async walk({ page, pc, open }) {
