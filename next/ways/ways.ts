@@ -5166,6 +5166,50 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     equal(await line.count(), 0);
   } },
 
+  "terminals that stopped all at once are told of for a day, and that they would with the last login, each until it is put away": { async walk({ page, pc, pcs, open }) {
+    const tell = (where: typeof pc, more: Partial<Pc>): void => where.put({ ...where.entities.get("pc") as Pc, ...more });
+    await page.addInitScript(() => { localStorage.setItem("ovis:next-told", "1"); });
+    tell(pc, { logout: { user: "me" }, lost: Date.now() - 25 * 3_600_000 });
+    tell(pcs.get("mini")!, { lost: Date.now() - 60_000, logout: { user: "a b" } });
+    await open("/next/");
+    const line = page.getByRole("status").filter({ has: page.getByRole("button", { name: "Dismiss" }) }), dismiss = line.getByRole("button", { name: "Dismiss" });
+    // a press right after it came counts for nothing
+    const putAway = async (text: RegExp): Promise<void> => { while (await line.getByText(text).count() > 0) { await dismiss.tap(); await Bun.sleep(100); } };
+    for (const text of [/^맥미니: Terminals stopped all at once at .+, likely out of memory\.$/, /^쓰래드리퍼: Agents and terminals stop when .+: sudo loginctl enable-linger -- me$/, /^맥미니: Agents and terminals stop when .+ -- 'a b'$/]) {
+      await see(line.getByText(text));
+      equal(await line.count(), 1);
+      await putAway(text);
+    }
+    equal(await line.count(), 0);
+    // another time is another matter, and what was put away stays so over a reload
+    tell(pc, { lost: Date.now() });
+    const again = /^쓰래드리퍼: Terminals stopped all at once at/;
+    await see(line.getByText(again));
+    await page.reload();
+    await see(line.getByText(again));
+    await putAway(again);
+    equal(await line.count(), 0);
+    // it was mended, and is so again
+    tell(pc, { logout: undefined });
+    await until(async () => !String(await page.evaluate(() => localStorage.getItem("ovis:next-put-away"))).includes("logout:\""));
+    tell(pc, { logout: { user: "me" } });
+    await see(line.getByText(/^쓰래드리퍼: Agents and terminals stop when/));
+    await putAway(/^쓰래드리퍼: Agents and terminals/);
+    // a PC that is not in the list is not told of
+    await page.evaluate(() => { localStorage.setItem("ovis:hidden-pcs", '["mini"]'); });
+    tell(pcs.get("mini")!, { lost: Date.now() });
+    await page.reload();
+    tell(pc, { lost: Date.now() + 1 });
+    await see(line.getByText(again));
+    await putAway(again);
+    equal(await line.count(), 0);
+    // that it was mended there counts all the same
+    const kept = async (): Promise<boolean> => String(await page.evaluate(() => localStorage.getItem("ovis:next-put-away"))).includes("logout:/pc/mini\"");
+    equal(await kept(), true);
+    tell(pcs.get("mini")!, { logout: undefined });
+    await until(async () => !await kept());
+  } },
+
   "a device whose last alert was refused says so, and gets another address where they are turned on again": { async walk({ page, pc, open }) {
     pc.refusedAlert = "https://push.example/1";
     await page.addInitScript(() => {
