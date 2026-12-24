@@ -838,7 +838,7 @@ export const WAYS: Ways = {
   } },
 
   "work is one line, and all of it on demand": { async walk({ page, pc, open }) {
-    pc.details.set("e1", "the whole file");
+    pc.details.set("e1", { given: { file_path: "src/routes/payments.ts" }, answer: "the whole file" });
     await open();
     const work = page.getByRole("button", { name: /2 edits · 1 read · 3 commands/ });
     await show(work);
@@ -846,6 +846,23 @@ export const WAYS: Ways = {
     await work.tap();
     await page.getByRole("button", { name: /src\/routes\/payments.ts/ }).first().tap();
     await see(page.getByText("the whole file"));
+
+    // a change by its lines, a command as one types it, a plan by its steps
+    pc.another("pay", talk({ type: "tool", name: "Edit", summary: "src/a.ts" }, { type: "tool", name: "Bash", summary: "Run the tests" }, { type: "tool", name: "TodoWrite", summary: "Plan" }));
+    pc.details.set("e0", { given: { file_path: "src/a.ts", old_string: "one\ntwo\nthree", new_string: "one\n2\nthree" }, answer: "The file was updated" });
+    pc.details.set("e1", { given: { command: "bun test\nbun run lint", description: "Run the tests" }, answer: Array.from({ length: 40 }, (_, i) => `test ${i + 1}`).join("\n") });
+    pc.details.set("e2", { given: { todos: [{ content: "Look", status: "completed" }, { content: "Write", status: "in_progress" }] }, answer: null });
+    await page.getByRole("button", { name: /1 edit · 1 command/ }).tap();
+    for (const name of [/src\/a.ts/, /Run the tests/, /Plan/]) await page.getByRole("button", { name }).tap();
+    const lines = async (): Promise<string[]> => (await page.locator(".work pre").first().locator("div div").allTextContents()).map((line) => line.trimEnd());
+    await until(async () => JSON.stringify(await lines()) === JSON.stringify(["  one", "- two", "+ 2", "  three"]));
+    equal(await page.getByText("The file was updated").count(), 0);
+    await see(page.getByText("bun run lint"));
+    equal(await page.getByText("description").count(), 0);
+    equal(await page.getByText("test 40").count(), 0);
+    await page.getByRole("button", { name: "Show all 40 lines" }).tap();
+    await see(page.getByText("test 40"));
+    await see(page.getByRole("listitem").filter({ hasText: "Write" }).last());
   } },
 
   "a message has its time, and can be copied": { size: { width: 1100, height: 800 }, async walk({ page, pc, open }) {
@@ -945,6 +962,7 @@ export const WAYS: Ways = {
     await open();
     await see(page.getByText("Line 199."));
     const line = page.getByText("Line 170.");
+    await fonted(page);
     await show(line);
     const before = await rest(line);
     for (let i = 0; i < 5; i++) { pc.say("pay", { type: "text", id: `new${i}`, at: Date.now(), text: `News ${i}\n\nand more\n\nand more` }); await Bun.sleep(60); }
@@ -953,6 +971,13 @@ export const WAYS: Ways = {
     // between two frames it may stand elsewhere for a moment, which nobody sees; and no finger jumps from there
     const after = await rest(line);
     ok(Math.abs(after - before) <= 2, `${before}, and after the news ${after}`);
+    // and it is there again after a look at the terminal
+    await page.getByRole("link", { name: "Terminal", exact: true }).tap();
+    await gone(line);
+    await page.getByRole("link", { name: "Chat", exact: true }).tap();
+    await see(line);
+    const back = await rest(line);
+    ok(Math.abs(back - before) <= 2, `${before}, and after the terminal ${back}`);
 
     // near the beginning it reads on by itself
     const oldest = page.getByText("Line 151."), at = await oldest.evaluate((line) => { line.scrollIntoView(); return line.getBoundingClientRect().y; });
@@ -2380,6 +2405,12 @@ async function rest(line: Locator): Promise<number> {
   await until(async () => { const was = at; at = await top(); await Bun.sleep(300); return was === at && at === await top(); });
   return at;
 }
+
+/** The font has come, which is not waited for by the page: lines break elsewhere with it, and what is below a line moves. */
+const fonted = (page: Page): Promise<void> => until(() => page.evaluate(() => {
+  const states = [...document.fonts].filter(({ family }) => family.includes("Pretendard")).map(({ status }) => status);
+  return states.includes("loaded") && !states.includes("loading");
+}));
 
 /** Scrolls there as the page itself can: Playwright's own way does nothing in WebKit's `column-reverse`. */
 export const show = (what: Locator): Promise<void> => what.evaluate((element) => { element.scrollIntoView({ block: "center" }); });

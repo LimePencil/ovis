@@ -1,6 +1,6 @@
 import { join, normalize, resolve } from "node:path";
 import { FIRST } from "../protocol/first.ts";
-import { Again, type Agents, Answer, type AsideAnswer, type AsideQuestion, type Begun, Change, type Changed, type Changes, type Commands, type Conversations, type Counting, type Entity, type Entry, type Event, Find, type Folder, type Found, keyOf, type Load, Message, type ModelChange, type Models, type NamedFiles, type Pane, type Pc, type Question, type Receipt, type Runs, Told, type Workspace } from "../protocol/v1.ts";
+import { Again, type Agents, Answer, type AsideAnswer, type AsideQuestion, type Begun, Change, type Changed, type Changes, type Commands, type Conversations, type Counting, type Detail, type Entity, type Entry, type Event, Find, type Folder, type Found, keyOf, type Load, Message, type ModelChange, type Models, type NamedFiles, type Pane, type Pc, type Question, type Receipt, type Runs, Told, type Workspace } from "../protocol/v1.ts";
 import { ScriptedTerminal, type Viewing } from "./terminal.ts";
 
 /** One PC as the client meets it over /v1, whose every word is written by a test: what it shows, what it answers, and when it is off. */
@@ -8,7 +8,7 @@ export class ScriptedPc {
   readonly entities = new Map<string, Entity>();
   /** By pane, the conversation, oldest first. */
   readonly chats = new Map<string, Entry[]>();
-  readonly details = new Map<string, string>();
+  readonly details = new Map<string, Detail>();
   readonly #terminals = new Map<string, ScriptedTerminal>();
   commands: Commands["commands"] = [];
   /** What was asked beside a conversation, and what is answered to it, once `answering` is over. */
@@ -171,7 +171,7 @@ export class ScriptedPc {
     if (this.delayMs) await Bun.sleep(this.delayMs);
     const picture = entry && /^.+\/(\d+)$/.exec(entry) && this.pictures.get(entry);
     if (picture) return new Response(Buffer.from(picture, "base64"), { headers: { "content-type": "image/png" } });
-    if (what === "chat") return entry ? Response.json({ text: this.details.get(decodeURIComponent(entry)) ?? "" }) : this.#chat(pane, query);
+    if (what === "chat") return entry ? Response.json(this.details.get(decodeURIComponent(entry)) ?? { given: {}, answer: null }) : this.#chat(pane, query);
     if (what === "changes") return query.has("path") ? new Response(this.patches.get(query.get("path")!)) : Response.json(this.changes);
     if (what === "aside") {
       const asked = await request.json() as AsideQuestion;
