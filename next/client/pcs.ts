@@ -109,7 +109,8 @@ export function shownOf(pcs: readonly PcView[]): readonly PcView[] {
   const all = pcs.filter(({ twin }) => !twin), shown = all.filter(({ id }) => !settings.hiddenPcs.includes(id ?? "local"));
   return shown.length > 0 ? shown : all;
 }
-export const isOn = ({ connection, brief }: PcView): boolean => connection === "live" || brief;
+/** Also while it is cut off for a moment, but not where somebody did that. */
+export const isOn = ({ connection, brief, cut }: PcView): boolean => connection === "live" || (brief && !cut);
 /** It does not answer, and that is not for this device having no connection: what stood there last asks nobody now. */
 export const isAway = (pcs: readonly PcView[], pc: PcView): boolean => !isOn(pc) && pc.connection !== "connecting" && (isSaid(pc) || pcs.some(isOn));
 
