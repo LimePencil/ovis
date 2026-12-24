@@ -2621,6 +2621,15 @@ export const WAYS: Ways = {
     await until(async () => (await working()).join() === ["재시도 테스트", "환불 단추 만들기", "--retry 옵션"].join());
   } },
 
+  "a press on the clock over the agents counts though its orders come later": { size: { width: 1280, height: 900 }, async walk({ page, pc, open }) {
+    await page.addInitScript(`localStorage.setItem("ovis:agent-sort", '{"by":"name"}')`);
+    await ordersLate(page, pc, () => open("/next/pane/pay"), "Name", "menu");
+  } },
+
+  "a press on the clock over the agents counts though its orders come later, on a phone too": { async walk({ page, pc, open }) {
+    await ordersLate(page, pc, () => open("/next/"), "Priority", "sheet");
+  } },
+
   "the helpers of an agent stand under it, and where they are folded away one that asks comes out": { async walk({ page, pc, open }) {
     pc.change("refund", { parent: "retry" });
     // a helper's own helper stands with the others
@@ -5076,6 +5085,26 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
 };
 
 /** The row of an agent below the workspaces. */
+/** The orders of the agents are held back until somebody has pressed their button, whose menu is here. */
+async function ordersLate(page: Page, pc: ScriptedPc, open: () => Promise<void>, order: string, menu: "menu" | "sheet"): Promise<void> {
+  const bring = pc.hold(/\/arrange-.*\.js$/), opened = open(), clock = page.getByRole("button", { name: `Sort agents: ${order}` });
+  await clock.click();
+  await until(() => page.evaluate<boolean>(`performance.getEntriesByType("resource").some(({ name, responseEnd }) => /\\/assets\\/${menu}-(?!words)/.test(name) && responseEnd > 0)`));
+  await until(() => pc.parts.some((path) => /\/arrange-/.test(path)));
+  await Bun.sleep(300);
+  // nothing opens that is empty. The clock is there from the start; the sign of another order comes with them
+  equal(await page.getByRole("menu").or(page.getByRole("dialog", { name: `Sort agents: ${order}` })).count(), 0);
+  equal(await clock.locator("svg").count(), order === "Priority" ? 1 : 0);
+  const { x, y } = (await clock.boundingBox())!;
+  bring();
+  await opened;
+  const entry = page.getByText("Grouped by workspace", { exact: true });
+  await see(entry);
+  const { x: left, y: top } = (await page.locator(`[aria-label="Sort agents: ${order}"]`).boundingBox())!;
+  deepEqual([left, top], [x, y]);
+  await entry.click();
+  await see(page.getByRole("button", { name: "Sort agents: Grouped by workspace" }).locator("svg"));
+}
 const rowOf = (agents: Locator, name: string): Locator => agents.locator("li > div", { hasText: name });
 /** The field of the search, while one types into it. */
 const search = (page: Page): Locator => page.locator("input[type=search]:focus");
