@@ -644,6 +644,11 @@ export type ViewerWord = z.infer<typeof ViewerWord>;
  * path that begins nowhere is from the folder of the pane. `Allow` names PUT where the file may be edited from this pane.
  * `Range` asks for a part, as it must of a text too long to show (413), and `&download` for a file to keep.
  *
+ * Where there is none, `error.files` has what may be meant, ten at most: what is written so with its letters taken apart,
+ * as a Mac does, or with `&named=`, the path as an agent wrote it, the files below the pane's folder that end in it;
+ * `error.more` says that there are more of them. With `&meant`, as for a picture in a text, one that is alone is
+ * answered itself.
+ *
  * PUT, with the new text as the body, writes a file only with the `ETag` it was read with as `If-Match`, and answers its
  * new `ETag`; 412 says that it has changed since, and with which `ETag`: nothing was written. With `If-None-Match: *` it
  * makes an empty file, or with `&folder` a folder, and those on the way to it (201), or says that the name is taken (409).
@@ -764,5 +769,5 @@ export const Counting = z.object({ untold: z.boolean(), since: z.nullable(z.numb
 export type Counting = z.infer<typeof Counting>;
 
 /** Every refusal of a request, with an HTTP status that fits. `message` is for a person, in English. */
-export const Failure = z.object({ error: z.object({ code: z.string(), message: z.string() }) });
+export const Failure = z.object({ error: z.object({ code: z.string(), message: z.string(), files: z.optional(z.array(z.string())), more: z.optional(z.boolean()) }) });
 export type Failure = z.infer<typeof Failure>;
