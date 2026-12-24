@@ -1,7 +1,7 @@
 import { join, normalize, resolve } from "node:path";
 import { FIRST } from "../protocol/first.ts";
 import { panesIn } from "../protocol/shape.ts";
-import { Again, type Agents, Answer, type AsideAnswer, type AsideQuestion, type Begun, Change, type Changed, type Changes, type Commands, type Conversations, type Counting, type Detail, type Entity, type Entry, type Event, Find, type Finds, type Folder, type Found, keyOf, type Load, Look, Message, type ModelChange, type Models, Mute, type NamedFiles, type Pane, type Pc, PinChange, type Question, type Receipt, type Runs, type Shape, type Tab, Told, type Workspace, type Worktrees, type Writing } from "../protocol/v1.ts";
+import { Again, type Agents, type AlertKey, Answer, type AsideAnswer, type AsideQuestion, type Begun, Change, type Changed, type Changes, type Commands, type Conversations, type Counting, type Detail, type Entity, type Entry, type Event, Find, type Finds, type Folder, type Found, keyOf, type Load, Look, Message, type ModelChange, type Models, Mute, type NamedFiles, type Notices, type Pane, type Pc, PinChange, type Question, type Receipt, type Runs, type Shape, type Tab, Told, type Workspace, type Worktrees, type Writing } from "../protocol/v1.ts";
 import { ScriptedTerminal, type Viewing } from "./terminal.ts";
 
 const without = (shape: Shape, pane: string): Shape | null => {
@@ -98,6 +98,12 @@ export class ScriptedPc {
 
   /** What a person is told who wants the limits read again. */
   onRead: () => void = () => {};
+
+  /** What it tells whoever uses it, and whether the push service refused its last alert to the device that asks. */
+  notices: Notices = { devices: [] };
+  refusedAlert: string | null = null;
+  /** It cannot say whether that is so now. */
+  alertsFail = false;
 
   /** What the sign-in that somebody follows shows now, and all that was asked of it. */
   signIn = { url: null as string | null, user_code: null as string | null, wants_code: false, ended: false, succeeded: undefined as boolean | undefined, account: null as string | null };
@@ -213,7 +219,9 @@ export class ScriptedPc {
       return Response.json(this.counting);
     }
     // as the host: such a device reads the chats, and says for itself that somebody is here and where its alerts go
-    if (this.watch && !/^\/v1\/(?:panes\/[^/]+\/chat|here$|alerts$)/.test(path)) { this.forbidden += 1; return Response.json({ error: { code: "read_only", message: "this device can only watch" } }, { status: 403 }); }
+    if (this.watch && !/^\/v1\/(?:panes\/[^/]+\/chat|here$|alerts$|notices$)/.test(path)) { this.forbidden += 1; return Response.json({ error: { code: "read_only", message: "this device can only watch" } }, { status: 403 }); }
+    if (path === "/v1/notices") return Response.json(this.notices satisfies Notices);
+    if (path === "/v1/alerts" && this.refusedAlert) return this.alertsFail ? new Response(null, { status: 503 }) : request.method === "GET" ? Response.json({ key: "", ...query.get("endpoint") === this.refusedAlert && { refused: true } } satisfies AlertKey) : new Response(null, { status: 204 });
     if (path === "/v1/pin") {
       const { pin, on } = PinChange.parse(await request.json()), now = this.entities.get("pc") as Pc, others = now.pins!.filter((one) => !Bun.deepEquals(one, pin));
       this.put({ ...now, pins: on ? [...others, pin] : others });
@@ -469,6 +477,11 @@ export function serve(pcs: () => ReadonlyMap<string, ScriptedPc>, dist: string, 
       if (path) return await pcs().get(other ?? "")?.fetch(request, path, searchParams, pcs()) ?? new Response(null, { status: 502 });
       // the first one hands out the page too
       if (pcs().get("")!.off) return new Response(null, { status: 502 });
+      if (pathname === "/api/devices/joins/seen") {
+        const own = pcs().get("")!, { event_id: seen } = await request.json() as { event_id: string };
+        own.notices = { ...own.notices, devices: own.notices.devices.filter(({ id }) => id !== seen) };
+        return Response.json({ seen: true });
+      }
       const [, updated] = /^\/api\/machines\/([^/]+)\/update$/.exec(pathname) ?? [], asked = ["x-herdr-machine", "x-herdr-update"].every((name) => request.headers.get(name) === "1");
       if (updated) { pcs().get(updated)!.updates += asked ? 1 : 0; return new Response(null, { status: asked ? 202 : 403 }); }
       const [, kept] = /^\/api\/machines\/([^/]+)$/.exec(pathname) ?? [];
