@@ -1437,6 +1437,18 @@ export const WAYS: Ways = {
     await until(async () => await inView(page.getByText("order 1", { exact: true })) && await height() === folded);
   } },
 
+  "what code is written in is told by the sign of its language, or by its word where others have the same sign": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    // an agent names the file now and then where the language belongs
+    const boxes = { "src/app/page.tsx": "src/app/page.tsx", 'java title="Example"': "java Example", toml: "toml", "c++": "c++", bash: "" };
+    pc.another("pay", talk({ type: "text", text: Object.keys(boxes).map((said) => `\`\`\`${said}\nx\n\`\`\``).join("\n\n") }));
+    await open();
+    const heads = page.locator("figure figcaption");
+    await until(async () => await heads.locator(".kind svg").count() === 2);
+    deepEqual((await heads.allInnerTexts()).map((said) => said.replace(/\s+/g, " ").trim()), Object.values(boxes));
+    deepEqual(await heads.getByRole("img").evaluateAll((all) => all.map((one) => one.getAttribute("aria-label"))), ["java", "toml", "c++", "bash"]);
+  } },
+
   "tables, long code, boxes and links of a reply are as they were": { size: { width: 1100, height: 800 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
     const code = Array.from({ length: 120 }, (_, i) => `const n${i} = ${i};`).join("\n"), table = '| name | value |\n|---|---|\n| **a** | **1<br>2** |\n| b, c | "3" |\n| =1+1 | -5 |';
@@ -1456,10 +1468,13 @@ export const WAYS: Ways = {
     await until(async () => await taken() === table);
     const listing = page.locator("figure"), last = listing.getByText("n119");
     await see(listing.getByText(/^src\/n\.ts/));
+    // the kind of the file stands before its name, as a sign
+    await see(listing.locator(".kind svg"));
     await rest(listing);
     equal(await last.count(), 0);
     await listing.getByRole("button", { name: "Copy" }).tap();
     await until(async () => await taken() === code);
+    await see(listing.getByRole("button", { name: "Copied" }));
     // opened at the end of the chat, its beginning stays in sight
     await listing.getByRole("button", { name: "Show all 120 lines" }).tap();
     await last.waitFor({ state: "attached" });
@@ -1700,6 +1715,7 @@ export const WAYS: Ways = {
     const code = Array.from({ length: 40 }, (_, i) => `const n${i} = ${i};`).join("\n");
     pc.writes("pay", `Some code:\n\n\`\`\`ts\n${code}`);
     await see(page.getByText("const n39 = 39;"));
+    await see(page.getByRole("img", { name: "ts", exact: true }).locator("svg"));
     pc.say("pay", { type: "text", id: "code", at: Date.now(), text: `Some code:\n\n\`\`\`ts\n${code}\n\`\`\`` });
     pc.writes("pay", "And more of it");
     await see(page.getByText("And more of it"));
