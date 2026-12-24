@@ -416,9 +416,13 @@ export const WAYS: Ways = {
     equal(await page.evaluate<number>("history.length"), entries);
   } },
 
-  "a page opened at a chat asks for its words and for what draws them beside its own start, also in an old browser": { async walk({ page, open }) {
-    // Safari before 16 has none
-    await page.addInitScript(() => { Reflect.deleteProperty(AbortSignal, "timeout"); });
+  ...Object.fromEntries((["modulepreload", "preload"] as const).map((rel) => [`a page opened at a chat asks for its words and for what draws them beside its own start${rel === "preload" ? ", also in an old browser" : ""}`, { async walk({ page, open }: Way) {
+    // Safari has the one only from 16 on, and the other from 17 on
+    if (rel === "preload") await page.addInitScript(`{
+      delete AbortSignal.timeout;
+      const { supports } = DOMTokenList.prototype;
+      DOMTokenList.prototype.supports = function (name) { return name !== "modulepreload" && supports.call(this, name); };
+    }`);
     const asked: string[] = [];
     for (const what of ["request", "websocket"] as const) page.on(what as "request", (asks: { url(): string }) => { asked.push(new URL(asks.url()).pathname); });
     await open();
@@ -426,10 +430,10 @@ export const WAYS: Ways = {
     await see(page.locator(".chat .row"));
     const [words, list] = ["/v1/panes/pay/chat", "/v1/events"].map((path) => asked.indexOf(path)) as [number, number];
     ok(words >= 0 && words < list);
-    ok(await page.locator("link[rel=modulepreload][href*='/face-']").count() > 0);
-    // the chat's, and not the terminal's
-    equal(new Set(asked.filter((path) => /\/face-.*\.js$/.test(path))).size, 1);
-  } },
+    ok(await page.locator(`link[rel=${rel}][href*='/face-']`).count() > 0);
+    // the chat's and not the terminal's, each once
+    equal(asked.filter((path) => /\/(?:face|markdown)-.*\.js$/.test(path)).length, 2);
+  } }])),
 
   "a part that an update took away is said to be missing, and comes with the new page": { async walk({ page, pc, open }) {
     pc.lacks = /\/face-/;
