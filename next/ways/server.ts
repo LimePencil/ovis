@@ -2,7 +2,7 @@ import { join, normalize, resolve } from "node:path";
 import { FIRST } from "../protocol/first.ts";
 import { panesIn } from "../protocol/shape.ts";
 import { Find, type Found, type Lined, Lines } from "../protocol/old-lines.ts";
-import { Again, type Agents, type AlertKey, Answer, type AsideAnswer, type AsideQuestion, type Begun, Change, type Cuts, type Changed, type Changes, type Chat, type Commands, type Conversations, type Counting, type Detail, type Entity, type Entry, type Event, type Failure, type Finds, type Folder, keyOf, Late, Later, limitIn, type Load, Look, Message, type ModelChange, type Models, Mute, type NamedFiles, type Notices, type Pane, type Pc, type Piece, PinChange, type Question, type Receipt, type Runs, type Shape, type Tab, type Task, Told, type Work, type Workspace, type Worktrees, type Writing, type Viewing as OfView } from "../protocol/v1.ts";
+import { Again, type Agents, type AlertKey, Answer, type AsideAnswer, type AsideQuestion, type Begun, Change, type Cuts, type Changed, type Changes, type Chat, type Commands, type Conversations, type Counting, type Detail, type Entity, type Entry, type Event, type Failure, type Finds, type Folder, keyOf, Late, Later, limitIn, type Load, Look, Message, type ModelChange, type Models, Mute, type NamedFiles, type Notices, type Pane, type Pc, type Pin, type Piece, PinChange, type Question, type Receipt, type Runs, type Shape, type Tab, type Task, Told, type Work, type Workspace, type Worktrees, type Writing, type Viewing as OfView } from "../protocol/v1.ts";
 import { ScriptedTerminal, type Viewing } from "./terminal.ts";
 
 const without = (shape: Shape, pane: string): Shape | null => {
@@ -286,9 +286,10 @@ export class ScriptedPc {
     if (path === "/v1/alerts") return this.alertsFail ? new Response(null, { status: 503 }) : request.method === "GET" ? Response.json({ key: "", ...this.refusedAlert !== null && query.get("endpoint") === this.refusedAlert && { refused: true } } satisfies AlertKey) : new Response(null, { status: 204 });
     if (path === "/v1/late") { this.late.push(Late.parse(await request.json())); return new Response(null, { status: 204 }); }
     if (path === "/v1/pin") {
-      const { pin, on } = PinChange.parse(await request.json()), now = this.entities.get("pc") as Pc, others = now.pins!.filter((one) => !Bun.deepEquals(one, pin));
-      this.put({ ...now, pins: on ? [...others, pin] : others });
-      return new Response(null, { status: 204 });
+      const { pin, on, before } = PinChange.parse(await request.json()), now = this.entities.get("pc") as Pc, are = (a: Pin, b: Pin): boolean => a.pc === b.pc && a.kind === b.kind && a.id === b.id, others = now.pins!.filter((one) => !are(one, pin)), at = before ? others.findIndex((one) => are(one, before)) : others.length;
+      if (on && before !== undefined && (at < 0 || others.length === now.pins!.length)) return Response.json({ error: { code: "failed", message: "This is not pinned any more" } }, { status: 500 });
+      this.put({ ...now, pins: on ? others.toSpliced(at, 0, pin) : others });
+      return before === undefined ? new Response(null, { status: 204 }) : Response.json({ placed: true });
     }
     if (path === "/v1/mute") {
       const { pane, pc = "", on } = Mute.parse(await request.json());
@@ -315,6 +316,7 @@ export class ScriptedPc {
       const change = Change.parse(await request.json());
       this.layouts.push(change);
       if (this.cuts && "resting" in change) return Response.json({ error: { code: this.cuts, message: "Refused" } }, { status: 409 });
+      if (this.refuses && change.do === "order_workspaces") return Response.json({ error: { code: this.because, message: this.refuses } }, { status: 409 });
       const made = this.onChange ? Response.json({ pane: await this.onChange(change) } satisfies Changed) : this.#layout(change);
       return this.loseNext > 0 ? (this.loseNext -= 1, Response.json({ error: { code: "machine_unavailable", message: "The connection to the PC was interrupted" } }, { status: 502 })) : made;
     }
