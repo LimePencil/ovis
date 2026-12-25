@@ -2598,8 +2598,68 @@ export const WAYS: Ways = {
     pc.say("pay", { type: "tool", id: "step", at: Date.now(), name: "Bash", summary: "cat log", ok: null, detail: true });
     const frames = (): Promise<string[]> => page.evaluate("frames");
     await until(async () => (await frames()).at(-1)!.endsWith("cat log"));
-    // WebKit draws a row that has just come only in the frame after
-    deepEqual([...new Set(await frames())].filter(Boolean), ["Working…", "Working… Running cat log"]);
+    // from its first word on never nothing, not for one frame
+    const all = await frames();
+    deepEqual([...new Set(all.slice(all.indexOf("Working…")))], ["Working…", "Working… Running cat log"]);
+  } },
+
+  "what comes into a chat is drawn at once, and the line that says that the agent works stays in its place": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("pay", { status: "working", since: Date.now() });
+    pc.chats.set("pay", talk({ type: "user", text: "Go on" }));
+    await open();
+    const works = page.getByRole("log").getByText("Working…");
+    await see(works);
+    // after each frame: how many rows on the screen are left out, and where it says that the agent works
+    await page.evaluate(`{ const log = document.querySelector("[role=log]"), drawn = new MessageChannel(), look = () => requestAnimationFrame(() => drawn.port2.postMessage(0)); window.frames = [];
+      drawn.port1.onmessage = () => { const edge = log.getBoundingClientRect(), line = [...log.querySelectorAll("b")].find((b) => b.textContent === "Working…");
+        frames.push({ out: [...log.querySelectorAll(".row")].filter((row) => { const { top, bottom } = row.getBoundingClientRect(); return bottom > edge.top && top < edge.bottom && row.firstElementChild?.checkVisibility({ contentVisibilityAuto: true }) === false; }).length, at: line && Math.round(line.getBoundingClientRect().left) });
+        look(); };
+      look(); }`);
+    const down = (): Promise<number> => works.evaluate((line) => Math.round(line.getBoundingClientRect().top)), first = await down();
+    for (let i = 0; i < 12; i++) {
+      pc.say("pay", i % 2 ? { type: "text", id: `said${i}`, at: Date.now(), text: `Step ${i} is done.` } : { type: "tool", id: `step${i}`, name: "Bash", summary: `make step${i}`, ok: null, detail: true, at: Date.now() });
+      await page.getByText(i % 2 ? `Step ${i} is done.` : `make step${i}`).waitFor({ state: "attached" });
+      await Bun.sleep(80);
+      // the first step takes the line over where it stands, under the name of the agent
+      if (i === 0) equal(await down(), first);
+    }
+    const frames = await page.evaluate<{ out: number; at?: number }[]>("frames");
+    deepEqual({ out: frames.filter(({ out }) => out > 0).length, gone: frames.filter(({ at }) => at === undefined).length, places: new Set(frames.map(({ at }) => at)).size }, { out: 0, gone: 0, places: 1 });
+  } },
+
+  "what is marked stays so while much comes in, and what comes far below somebody who reads further up is not drawn for them": { size: { width: 1100, height: 800 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("pay", { status: "working", since: Date.now() });
+    pc.chats.set("pay", talk({ type: "user", text: "Go on" }));
+    await open();
+    await see(page.getByRole("log").getByText("Working…"));
+    let come = 0;
+    const row = (n: number): Locator => page.locator(`[data-id="n${n}"]`), say = async (many: number): Promise<void> => {
+      for (let i = 0; i < many; i++) { come++; pc.say("pay", { type: "text", id: `n${come}`, at: Date.now(), text: `Row ${come}. ${"More of its words. ".repeat(1 + come % 9)}` }); await row(come).waitFor({ state: "attached" }); await Bun.sleep(20); }
+    };
+    // of the rows that came so far those the browser looks after again are the older ones, and none is lost to whoever goes up
+    await say(45);
+    const isDrawn = (n: number): Promise<boolean> => row(n).evaluate((one) => one.firstElementChild!.checkVisibility({ contentVisibilityAuto: true }));
+    deepEqual([await isDrawn(1), await isDrawn(45)], [false, true]);
+    const scroll = async (by: number, until: () => Promise<boolean>): Promise<void> => { for (let i = 0; i < 100 && !await until(); i++) { await page.getByRole("log").evaluate((log, by) => log.scrollBy(0, by), by); await Bun.sleep(30); } };
+    const isAbove = async (n: number, y: number): Promise<boolean> => (await row(n).boundingBox())!.y > y;
+    await scroll(-200, () => isAbove(10, 80));
+    const top = (await row(12).boundingBox())!.y;
+    await say(4);
+    deepEqual([await isDrawn(46), await isDrawn(49), Math.abs((await row(12).boundingBox())!.y - top) < 0.05], [false, false, true]);
+    // marked with the mouse, off the screen again, and then more than a few screens of it come in
+    const at = async (n: number): Promise<{ x: number; y: number }> => { const { x, y } = (await row(n).locator(".says p").boundingBox())!; return { x: x + 3, y: y + 10 }; }, from = await at(11), to = await at(15);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 90, to.y, { steps: 10 });
+    await page.mouse.up();
+    const rows = (): Promise<string> => page.evaluate("(getSelection().toString().match(/Row \\d+/g) ?? []).join()"), marked = "Row 11,Row 12,Row 13,Row 14,Row 15";
+    equal(await rows(), marked);
+    // whoever goes on to the end by the button follows it, with the words still marked
+    await page.getByRole("button", { name: "New below" }).click();
+    await say(50);
+    deepEqual([await rows(), await page.getByRole("log").evaluate((log) => log.scrollTop) > -1], [marked, true]);
   } },
 
   "an address in code can be pressed, also across its colours, and the code is copied as it is": { async walk({ page, pc, open }) {
