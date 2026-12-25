@@ -2115,13 +2115,21 @@ export const WAYS: Ways = {
   "a command is found by its letters and its description, /resume opens the list here, and what one printed stands below it": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.change("pay", { status: "done" });
-    pc.commands = [{ name: "compact", about: "Summarize the conversation" }, { name: "review", about: "Look at a pull request" }, { name: "simplify", about: "Review the changed code" }, { name: "resume", about: "Go on with an earlier one" }];
+    pc.commands = [{ name: "autocompact", about: "When it does so by itself" }, { name: "compact", about: "Summarize the conversation" }, { name: "review", about: "Look at a pull request" }, { name: "simplify", about: "Review the changed code" }, { name: "resume", about: "Go on with an earlier one" }];
     await open();
     const rows = page.getByRole("option"), names = async (): Promise<string[]> => (await rows.allInnerTexts()).map((row) => row.split(/\s/)[0]!);
-    for (const [typed, found] of [["/cmpt", ["/compact"]], ["/rev", ["/review", "/simplify"]], ["/pull", ["/review"]]] as const) {
+    for (const [typed, found] of [["/cmpt", ["/compact", "/autocompact"]], ["/rev", ["/review", "/simplify"]], ["/pull", ["/review"]]] as const) {
       await box(page).fill(typed);
       await until(async () => JSON.stringify(await names()) === JSON.stringify(found));
     }
+    // none of mere guesses looks chosen, for Enter sends what was typed; the first arrow leads to the first
+    await box(page).fill("/cpt");
+    await until(async () => await rows.count() === 2);
+    equal(await page.getByRole("option", { selected: true }).count(), 0);
+    await page.keyboard.press("ArrowDown");
+    await see(page.getByRole("option", { selected: true, name: "/compact" }));
+    await page.keyboard.press("Enter");
+    match(await box(page).inputValue(), /^\/compact/);
     // in the middle of a sentence nothing is guessed
     await box(page).fill("see /cmpt");
     await Bun.sleep(200);
@@ -3004,17 +3012,17 @@ export const WAYS: Ways = {
   } },
 
   "an answer with a formula in it is copied with its lines, its table and the formula as it was written": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
-    pc.another("count", talk({ type: "user", text: "Why?" }, { type: "text", text: "## What I found\n\nTwo things.\n\nThe area is $a^2$ here.\n\n- one\n- two\n\n| Step | Before |\n| --- | --- |\n| Install | 41 s |\n\n$$E = mc^2$$\n\nThe end." }));
+    pc.another("count", talk({ type: "user", text: "Why?" }, { type: "text", text: "## What I found\n\nTwo things.\n\nThe area is $a^2$ here.\n\nSee [the guide](https://example.com/b), `https://example.com/a` and `src/pay.ts` for $x$.\n\n- one\n- two\n\n| Step | Before |\n| --- | --- |\n| Install | 41 s |\n\n$$E = mc^2$$\n\nThe end." }));
     await open("/next/pane/count");
-    await until(async () => await page.locator(".katex").count() === 2);
+    await until(async () => await page.locator(".katex").count() === 3);
     await page.evaluate(`addEventListener("copy", ({ clipboardData }) => { globalThis.took = clipboardData.getData("text/plain"); });
       { const says = document.querySelector(".says:has(.katex)"); getSelection().setBaseAndExtent(says, 0, says, says.childNodes.length); }`);
     await page.keyboard.press("Control+c");
     const took = await page.evaluate("globalThis.took") as string, lines = took.split(/\n+/).map((line) => line.trim());
-    for (const line of ["What I found", "Two things.", "The area is $a^2$ here.", "one", "two", "Step\tBefore", "Install\t41 s", "$$E = mc^2$$", "The end."]) ok(lines.includes(line), `${line} in ${JSON.stringify(took)}`);
+    for (const line of ["What I found", "Two things.", "The area is $a^2$ here.", "See the guide, https://example.com/a and src/pay.ts for $x$.", "one", "two", "Step\tBefore", "Install\t41 s", "$$E = mc^2$$", "The end."]) ok(lines.includes(line), `${line} in ${JSON.stringify(took)}`);
     equal(/MD|CSV/.test(took), false);
     // nothing of it stays on the page, and what is marked stays marked
-    equal(await page.locator(".katex").count(), 2);
+    equal(await page.locator(".katex").count(), 3);
     ok((await page.evaluate("getSelection().toString()") as string).includes("The end."));
     // from one message into the next: those out of sight are not laid out
     await page.evaluate(`{ const all = document.querySelector("[role=log]"); getSelection().selectAllChildren(all); }`);
@@ -8306,9 +8314,10 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     match((await line.getByRole("link", { name: "Sign in" }).getAttribute("href"))!, /settings=environments&section=account/);
     // that it will be so is another thing, and one this version does not know says nothing
     await putAway("Ovis relay");
-    pc.notices = { devices: [], relay: { why: "sign_in", from: Date.parse("2027-01-05T12:00:00Z") } };
+    const soon = new Date(Date.now() + 12 * 86_400_000);
+    pc.notices = { devices: [], relay: { why: "sign_in", from: soon.getTime() } };
     await page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
-    await see(line.getByText("From January 5 on the Ovis relay needs an Ovis account."));
+    await see(line.getByText(`From ${await page.evaluate((at) => new Date(at).toLocaleDateString("en", { month: "long", day: "numeric" }), soon.getTime())} on the Ovis relay needs an Ovis account.`));
     // a day that went by is told as such
     pc.notices = { devices: [], relay: { why: "sign_in", from: Date.parse("2026-01-05T12:00:00Z") } };
     await page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
