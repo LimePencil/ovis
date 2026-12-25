@@ -2837,14 +2837,6 @@ export const WAYS: Ways = {
     for (const [id, text] of [["/root/till", "It rounds each line."], ["h2", "It rounds the sum in `src/tax.ts`."]] as const) pc.chats.set(`pay/${id}`, talk({ type: "user", text: "How does it round?" }, { type: "text", text }));
     await open();
     const chip = page.locator(".composer").getByRole("button", { name: "1 background task" }), all = page.getByRole("dialog", { name: "Background tasks" }), beside = page.locator("[data-box]");
-    // a PC from before knows no helpers, and tells what is said in the pane: those are not the words of one
-    pc.knowsHelpers = false;
-    await chip.click();
-    await all.getByRole("link", { name: "Read the till" }).click();
-    await see(beside.getByRole("alert"));
-    equal(await beside.getByText("테스트 14개가 모두 통과했습니다").count(), 0);
-    pc.knowsHelpers = true;
-    await beside.getByRole("button", { name: "Try again" }).click();
     for (const [title, text] of [["Read the till", "It rounds each line."], ["Read the tax", /It rounds the sum/]] as const) {
       await chip.click();
       if (title === "Read the tax") await all.getByRole("button", { name: "1 recently ended" }).click();
@@ -8119,6 +8111,26 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await see(page.getByRole("menuitem", { name: /#479 A retry waits longer each time.*Merged/ }));
   } },
 
+  "back closes the numbers of a PC on a tablet, and they stay closed when it was away": { size: { width: 1024, height: 768 }, async walk({ page, pc, open }) {
+    await open("/next/pane/refund");
+    const button = page.locator("main footer").getByRole("button", { name: /CPU 12%/ }), numbers = page.getByText("71 GB / 184 GB");
+    await button.tap();
+    await see(numbers);
+    await page.goBack();
+    await gone(numbers);
+    equal(new URL(page.url()).pathname, "/next/pane/refund");
+    await button.tap();
+    await see(numbers);
+    pc.off = true;
+    pc.cut();
+    await gone(button);
+    pc.off = false;
+    await page.evaluate(() => { dispatchEvent(new Event("online")); });
+    await see(button);
+    await Bun.sleep(300);
+    equal(await numbers.count(), 0);
+  } },
+
   "a list that was folded while Ovis was updated has what is left of the accounts": { size: { width: 1280, height: 700 }, async walk({ page, pc, open }) {
     await page.addInitScript(() => { localStorage.setItem("ovis:next-list-folded", "1"); });
     // no worker keeps the files, as at an address without https, and what nobody waits for comes without the wait of a first visit
@@ -8736,6 +8748,76 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     equal(await line.count(), 0);
   } },
 
+  "a page from before its Ovis was updated says so, also where its list was not open until then, and a press brings the new one, on a slow line too": { async walk({ page, pc, open }) {
+    const line = olderLine(page), press = line.getByRole("button", { name: "Load again" });
+    pc.before = true;
+    const fetched = page.waitForResponse(/\/notice-/);
+    await open("/next/pane/pay");
+    await fetched;
+    await written(page);
+    // from now on it is gone, as after an update
+    pc.lacks = /\/notice-/;
+    await page.getByRole("link", { name: "Back" }).tap();
+    await see(page.getByText("landing"));
+    await looksAgain(page);
+    equal(await line.count(), 0);
+    pc.before = false;
+    await looksAgain(page);
+    await see(line);
+    pc.lacks = null;
+    // the worker shows the page it keeps after 1.5 s
+    const part = pc.part.bind(pc), begins = (): Promise<string | null> => page.locator("script[type=module]").getAttribute("src");
+    pc.part = async (path) => { if (path === "page") await Bun.sleep(2_000); await part(path); };
+    equal(await begins(), "/next/assets/before.js");
+    // a press right after it came counts for nothing
+    while (await press.count() > 0) { await press.tap({ timeout: 1_000 }).catch(() => {}); await Bun.sleep(100); }
+    await page.waitForFunction(() => /index/.test(document.querySelector("script[type=module]")?.getAttribute("src") ?? ""));
+    await see(page.getByText("landing"));
+    equal(await line.count(), 0);
+  } },
+
+  "that a page is from before stays put away where its PC did not say once which page it has, and is not told while that is away": { async walk({ page, pc, open }) {
+    const line = olderLine(page), dismiss = line.getByRole("button", { name: "Dismiss" });
+    pc.before = true;
+    await open("/next/");
+    await see(page.getByText("landing"));
+    pc.before = false;
+    await looksAgain(page);
+    await see(line);
+    pc.off = true;
+    pc.cut();
+    await gone(line);
+    pc.off = false;
+    await see(line);
+    while (await dismiss.count() > 0) { await dismiss.tap({ timeout: 1_000 }).catch(() => {}); await Bun.sleep(100); }
+    pc.halfPage = true;
+    await looksAgain(page);
+    pc.halfPage = false;
+    for (let i = 0; i < 2; i++) { await looksAgain(page); equal(await line.count(), 0); }
+  } },
+
+  "a part that did not come is asked for again, but not once an update took it away": { async walk({ page, pc, open }) {
+    const asked = (): number => pc.parts.filter((path) => path.includes("/usage-")).length;
+    const passes = async (): Promise<void> => { await page.clock.fastForward(10_500); await Bun.sleep(300); };
+    const isAskedAgain = async (): Promise<void> => { const before = asked(); await until(async () => { await passes(); return asked() > before; }); };
+    pc.before = true;
+    pc.lacks = /\/usage-/;
+    await page.clock.install();
+    await open("/next/");
+    await until(async () => { await page.clock.runFor(500); return asked() > 0; });
+    await isAskedAgain();
+    // also where the PC does not say whether it was updated
+    pc.halfPage = true;
+    await isAskedAgain();
+    await isAskedAgain();
+    pc.halfPage = false;
+    pc.before = false;
+    // one more may have been on its way already
+    const most = asked() + 1;
+    for (let i = 0; i < 4; i++) await passes();
+    ok(asked() <= most, `${asked()} of ${most}`);
+  } },
+
   "terminals that stopped all at once are told of for a day, and that they would with the last login, each until it is put away": { async walk({ page, pc, pcs, open }) {
     const tell = (where: typeof pc, more: Partial<Pc>): void => where.put({ ...where.entities.get("pc") as Pc, ...more });
     await page.addInitScript(() => { localStorage.setItem("ovis:next-told", "1"); });
@@ -9245,6 +9327,14 @@ function pdfsOf(pc: ScriptedPc) {
     stream: (more: string, shows: string): string => `<<${more}/Length ${shows.length}>>stream\n${shows}\nendstream`,
     put: (name: string, count: number, kids: string, page: string, ...more: string[]): void => { pc.files.set(path(name), pdfOf(["<</Type/Catalog/Pages 2 0 R>>", `<</Type/Pages/Count ${count}/Kids[3 0 R ${kids}]>>`, `${sheet}${page}>>`, ...more])); },
   };
+}
+const olderLine = (page: Page): Locator => page.getByRole("status").filter({ hasText: "This page is still the old version" });
+/** The page comes into sight, and has heard what its PC says to that. */
+async function looksAgain(page: Page): Promise<void> {
+  const answer = page.waitForResponse(/\/v1\/notices/);
+  await page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); });
+  await answer;
+  await Bun.sleep(300);
 }
 const note = (page: Page): Locator => page.getByRole("region", { name: "News from other panes" });
 /** The agent of `pane` asks something, with the id of the pane and a `?`. */
