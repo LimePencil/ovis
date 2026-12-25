@@ -108,6 +108,17 @@ export function rowsOf(entries: readonly Entry[], sent: readonly Sent[], { resti
   return [...retried(rows), ...news];
 }
 
+/**
+ * The rows, where a stretch of work of which earlier steps have come in since keeps the id that it had: on the screen it stays
+ * the same one, as high as it was and with what is open in it. `names` has the ids so far, by the step that each began with.
+ */
+export const steady = (rows: readonly Row[], names: Map<string, string>): Row[] => rows.map((row) => {
+  if (row.kind !== "work") return row;
+  const had = row.entries.find(({ id }) => names.has(id)), name = had && names.get(had.id), id = row.entries.find((step) => step.id === name)?.id ?? row.id;
+  names.set(row.id, id);
+  return { ...row, id };
+});
+
 /** What was sent from here, those marked that wait in the agent's own queue, with what waits there from elsewhere in its place among them. */
 function queued(own: SentRow[], queue: readonly string[], has: Places | null | undefined, now: boolean | null): Row[] {
   const rows: Row[] = [], times = new Map<string, number>();
@@ -416,7 +427,7 @@ export function aboveOf(sent: readonly Sent[], view: Of, has: Places): Map<strin
 const sinceOf = (entries: readonly Entry[]): number => entries.find(({ at }) => at !== null)?.at ?? Infinity;
 /** The clocks of two devices differ by less. */
 const CLOCKS_MS = 10 * 60_000;
-/** So many entries are read by themselves for the beginning of a turn, or for what was sent further up. */
+/** So many entries are read by themselves from where somebody last went, for the place where they left, or for what was sent further up. */
 export const MANY = 400;
 /** Whether it went just now, and what it comes after, as its PC told, is not here yet. That of one that was written before all that is here stands further up. */
 const isAhead = ({ made, settled }: Sent, what: Message, view: Of, now: number): boolean => placeOf(what, view) === null && !isElsewhere(what, view) && sinceOf(view.entries) <= made && now - settled! < GONE_MS;
