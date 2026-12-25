@@ -34,6 +34,8 @@ const CHANGE_MS = 10_000, TOLD_MS = 150, TOLD_LINES = 200;
 const STAYS_EMPTY = 10;
 /** What works moves something on its screen within this time. */
 const STILL_MS = 500;
+/** So long it is tried to have an agent read what waits: of a command that has just begun Claude says only after a moment that it can go on without it, and that hint stands for the record that was read just before. */
+const NOW_MS = 3_000, HINT_MS = 2_000;
 
 /** What the line for messages holds, as `Agent.input` tells it; undefined for an agent that cannot tell. */
 const line = ({ agent, screen }: Look): "empty" | "draft" | null | undefined => agent?.input?.(screen);
@@ -106,6 +108,38 @@ export class Talk {
 
   stop(pane: string, { request }: Stop, access?: AbortSignal, begins?: Begins): Promise<Receipt> {
     return this.#once(pane, request, () => this.#stop(pane, request, access), begins);
+  }
+
+  /** Lets the agent read what waits in its queue, as long as that cuts nothing off. Where it does, or nothing waits, nothing is pressed. */
+  now(pane: string, { request }: Stop, access?: AbortSignal): Promise<Receipt> {
+    return this.#once(pane, request, () => this.#now(pane, access));
+  }
+  async #now(pane: string, access?: AbortSignal): Promise<Result> {
+    let typed = false;
+    try {
+      for (const until = performance.now() + NOW_MS; ; await Bun.sleep(TOLD_MS)) {
+        // the screen last, as somebody may type meanwhile
+        const since = performance.now(), told = await this.chats.calls(pane), look = await this.#look(pane);
+        if (!look?.agent?.readsNow) return { result: "refused", why: "no_agent" };
+        if (look.question) return { result: "refused", why: "question" };
+        // it has read them, or writes an answer, which the keys would cut off. The chat shows whether they wait on after that
+        if (told && !(told.waits && told.calls.length)) return { result: "delivered" };
+        // later than that the hint may be of a command that an answer still being written has called
+        const names = told?.calls ?? [], keys = performance.now() - since < HINT_MS && look.agent.readsNow(look.screen, names);
+        if (keys) {
+          // these words would go with them
+          if (line(look) !== "empty") return { result: "refused", why: line(look) === "draft" ? "draft" : "no_input" };
+          access?.throwIfAborted();
+          typed = true;
+          this.writes(pane);
+          await this.#press(pane, keys, access);
+          return { result: (await this.#see(pane, (now) => !now?.agent?.readsNow?.(now.screen, names))).seen ? "delivered" : "unclear" };
+        }
+        if (performance.now() > until) return { result: "refused", why: "failed" };
+      }
+    } catch {
+      return typed ? { result: "unclear" } : { result: "refused", why: "failed" };
+    }
   }
 
   /** For ./later.ts, that has the pane's turn already: the same message, but to nobody who is at work by now. */
@@ -455,7 +489,7 @@ export class Talk {
       // two Esc that come together are one key to a program that waits for the rest of one, as OpenCode does for 20 ms
       if (at > 0) await Bun.sleep(KEY_MS);
       access?.throwIfAborted();
-      await this.runtime.type(pane, { key });
+      await this.runtime.type(pane, { key }, access);
     }
   }
 
