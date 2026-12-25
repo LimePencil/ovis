@@ -907,6 +907,35 @@ export const WAYS: Ways = {
     deepEqual(pc.typed, ["pay gets Look Image 1: /shop/.ovis/shot.png /shop/.ovis/notes.txt Image 2: /shop/.ovis/IMG_2034.jpg"]);
     ok(!pc.uploaded.includes("taken at"));
     equal(await page.evaluate<string>(`createImageBitmap(new Blob([Uint8Array.from(atob("${pc.uploaded.toString("base64")}"), (sign) => sign.charCodeAt(0))], { type: "image/jpeg" })).then(({ width, height }) => width + " x " + height)`), "2048 x 1024");
+    // one that this browser cannot draw goes with all that is in it: that is said before it goes
+    await picker.setInputFiles({ name: "IMG_2035.HEIC", mimeType: "", buffer: told });
+    const same = page.getByText("Goes unchanged, as this browser cannot turn HEIC into JPEG: IMG_2035.HEIC. The place a photo was taken at may still be in it.");
+    await see(same);
+    await page.getByRole("button", { name: "Remove IMG_2035.HEIC" }).tap();
+    await gone(same);
+  } },
+
+  "a picture somebody sent stands over their words, in its room before it is there, and a press makes it large": { async walk({ page, pc, open }) {
+    const sent = (name: string): string => `/home/me/shop/.ovis/${name}`;
+    let come = (): void => {};
+    pc.reading = new Promise((done) => { come = done; });
+    for (const name of ["2a1b2c3d-door.svg", "3a1b2c3d-one.svg"]) pc.files.set(sent(name), '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="300"/>');
+    await open("/next/pane/count");
+    pc.another("count", talk({ type: "user", text: `And this?\n${sent("3a1b2c3d-one.svg")}` }, { type: "text", text: "Neither." },
+      { type: "user", text: `Which one?\nImage 1: ${sent("0a1b2c3d-till.HEIC")}\n${sent("1a1b2c3d-notes.txt")}\nImage 2: ${sent("2a1b2c3d-door.svg")}` }, { type: "text", text: "The left one." },
+      { type: "user", text: `/review ${sent("2a1b2c3d-door.svg")}` }));
+    const chat = page.getByRole("log"), pictures = ["one.svg", "Image 2: door.svg"].map((name) => chat.getByRole("button", { name, exact: true }));
+    // one that the browser cannot draw has its room and its number too, and leads to the file as any other
+    const all = [chat.getByText("Neither.", { exact: true }), chat.getByText("Which one?", { exact: true }), ...["Image 1: till.HEIC", "notes.txt"].map((name) => chat.getByRole("link", { name, exact: true })), ...pictures];
+    for (const one of all) await see(one);
+    // these are words, and not a file alone
+    await see(chat.getByText("/review /home/me/shop/.ovis"));
+    const places = async (): Promise<number[]> => Promise.all(all.map(async (one) => (await one.boundingBox())!.y)), before = await places();
+    come();
+    for (const one of pictures) await until(() => one.locator("img").evaluate((image) => { const { naturalWidth, clientHeight } = image as unknown as { naturalWidth: number; clientHeight: number }; return naturalWidth === 900 && clientHeight === 142; }));
+    deepEqual(await places(), before);
+    await pictures[1]!.tap();
+    await see(page.getByRole("dialog", { name: "Image 2: door.svg" }));
   } },
 
   "a command that opens a view of its own leads to the terminal, and back": { async walk({ page, pc, open }) {
@@ -4157,7 +4186,8 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await other.evaluate(`localStorage.setItem("ovis:settings", JSON.stringify({ ...JSON.parse(localStorage.getItem("ovis:settings")), suggestionChip: false }))`);
     await toChat.tap();
     await until(async () => await box(page).getAttribute("placeholder") === "run the load test");
-    equal(await suggested.count(), 0);
+    // what another window writes is here a moment later
+    await gone(suggested);
   } },
 
   "a phone keeps the colours it has where only something else was chosen for all devices": { async walk({ page, pc, open }) {
