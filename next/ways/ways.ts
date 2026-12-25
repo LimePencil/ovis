@@ -122,7 +122,7 @@ export const WAYS: Ways = {
     await tap(option(page, 1));
     await gone(card(page));
     await presses(".composer textarea", '["keydown"]');
-    pc.put(push("q2"));
+    pc.put(inWords({ id: "q2" }));
     await see(card(page));
     await box(page).fill("1");
     await page.evaluate("pressed");
@@ -257,6 +257,7 @@ export const WAYS: Ways = {
   } },
 
   "an answer can also be typed, by its number": { async walk({ page, pc, open }) {
+    pc.put(inWords());
     await open();
     await see(card(page));
     await ready(option(page, 1));
@@ -274,7 +275,7 @@ export const WAYS: Ways = {
     await gone(card(page));
     deepEqual(pc.typed, ["pay answers q1: 2"]);
     // the card shows what is on its way, wherever it was given
-    pc.put({ ...push(), id: "q2", many: true });
+    pc.put(inWords({ id: "q2", many: true }));
     pc.delayMs = 1_000;
     await see(card(page));
     await ready(option(page, 1));
@@ -282,11 +283,152 @@ export const WAYS: Ways = {
     await see(card(page).locator(".option[aria-pressed=true]").nth(1));
   } },
 
+  "nothing typed in the box allows an agent anything": { async walk({ page, pc, open }) {
+    await open();
+    await ready(option(page, 1));
+    for (const words of ["1", "go on"]) {
+      await write(page, words);
+      await see(page.getByText("Not sent: nothing typed here allows anything. Answer on the card above."));
+      equal(await box(page).inputValue(), words);
+      await box(page).fill("");
+      await gone(page.getByText("Not sent: nothing typed here allows anything."));
+    }
+    // nor where it takes other words than yes and no
+    pc.gone("question:q1");
+    pc.put({ ...push("q2"), write: true });
+    await see(card(page).getByRole("textbox"));
+    await ready(option(page, 1));
+    await write(page, "1");
+    await see(page.getByText("Not sent: nothing typed here allows anything."));
+    deepEqual(pc.typed, []);
+    await write(page, "only on a branch");
+    await gone(card(page));
+    deepEqual(pc.typed, ["pay answers q2: only on a branch"]);
+  } },
+
+  "a question that an agent asks in its own words is shown as those are": { async walk({ page, pc, open }) {
+    pc.put(inWords({ text: "Which **database** should it use?\n\n- It must run on *one* machine\n- It must keep `backups`", options: [{ id: "1", label: "Postgres (Recommended)", detail: "The one the **rest** runs." }, { id: "2", label: "`SQLite`", detail: null }] }));
+    await open();
+    await see(card(page).locator("strong", { hasText: "database" }));
+    deepEqual(await card(page).locator("li").allInnerTexts(), ["It must run on one machine", "It must keep backups"]);
+    await see(option(page, 1).locator("strong", { hasText: "rest" }));
+    await see(option(page, 2).locator("code", { hasText: "SQLite" }));
+    doesNotMatch(await card(page).innerText(), /[*`]/);
+    // folded it is its first line
+    await card(page).getByRole("button", { name: "Whole question" }).tap();
+    ok((await card(page).boundingBox())!.height < 90);
+    // a command is what it is, to the letter
+    pc.gone("question:q1");
+    pc.put({ ...push("q2"), about: "rm -rf **/*.log `pwd`" });
+    await see(card(page).getByText("rm -rf **/*.log `pwd`"));
+  } },
+
+  "what was begun on a card is there after a look elsewhere, and goes into the box once the question is gone": { size: { width: 1280, height: 800 }, async walk({ page, pc, open }) {
+    pc.put(inWords({ write: true, many: true }));
+    await open();
+    const own = card(page).getByRole("textbox");
+    await tap(option(page, 2));
+    await own.fill("and the invoices");
+    await beside(page);
+    equal(await own.inputValue(), "and the invoices");
+    equal(await option(page, 2).getAttribute("aria-pressed"), "true");
+    await written(page);
+    await page.reload();
+    await see(card(page));
+    equal(await own.inputValue(), "and the invoices");
+    equal(await box(page).inputValue(), "");
+    // it is not gone while it is only not drawn
+    pc.gone("question:q1");
+    pc.put(inWords({ write: true, many: true }));
+    await Bun.sleep(1_300);
+    equal(await own.inputValue(), "and the invoices");
+    // another one: what was written for the last is no answer to it
+    pc.gone("question:q1");
+    pc.put(inWords({ id: "q2", write: true }));
+    await until(async () => await box(page).inputValue() === "and the invoices");
+    equal(await own.inputValue(), "");
+    await ready(option(page, 1));
+    await page.getByRole("button", { name: "Send", exact: true }).tap();
+    await see(page.getByText("Not sent: a question waits for an answer."));
+    deepEqual(pc.typed, []);
+    // what was sent is not there twice
+    await box(page).fill("");
+    await own.fill("the small one");
+    await tap(card(page).getByRole("button", { name: "Send answer" }));
+    await gone(card(page));
+    await Bun.sleep(1_500);
+    equal(await box(page).inputValue(), "");
+    deepEqual(pc.typed, ["pay answers q2: the small one"]);
+  } },
+
+  "what comes from a card into the box takes no syllable that is being composed there, nor is taken by it": { on: "chromium", async walk({ page, pc, open }) {
+    pc.put(inWords({ write: true }));
+    await open();
+    await card(page).getByRole("textbox").fill("and the invoices");
+    pc.gone("question:q1");
+    await gone(card(page));
+    await box(page).focus();
+    const keys = await page.context().newCDPSession(page);
+    await keys.send("Input.imeSetComposition", { text: "하", selectionStart: 1, selectionEnd: 1 });
+    await until(async () => await box(page).inputValue() === "하\nand the invoices");
+    await box(page).press("End");
+    await page.keyboard.type("!");
+    equal((await box(page).inputValue()).replace("!", ""), "하\nand the invoices");
+  } },
+
+  "words for a dialog that nobody can read, which may be a password, are there after a look elsewhere and on no disk": { size: { width: 1280, height: 800 }, async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    await open();
+    pc.put({ ...push("q3"), text: "", about: null, options: [], screen: { id: "s1", text: "Password:" } });
+    const line = card(page).getByRole("textbox");
+    await see(line);
+    await line.fill("hunter2");
+    await beside(page);
+    equal(await line.inputValue(), "hunter2");
+    await written(page);
+    await page.reload();
+    await see(line);
+    equal(await line.inputValue(), "");
+  } },
+
+  "an answer that came too late goes as a message, with its question, or is copied": { async walk({ page, pc, open }) {
+    await page.addInitScript("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => { globalThis.taken = text; } } })");
+    pc.put(inWords({ text: "Which parts?\n\n- first", write: true, many: true }));
+    pc.next = (request) => { pc.gone("question:q1"); return { request, result: "gone", now: null }; };
+    await open();
+    await tap(option(page, 1));
+    await card(page).getByRole("textbox").fill("and the invoices");
+    await card(page).getByRole("button", { name: "Send answer" }).tap();
+    const late = page.locator(".answered");
+    await see(late.getByText("Too late: the question was gone. Nothing was typed."));
+    await late.getByRole("button", { name: "Copy" }).tap();
+    await until(async () => await page.evaluate("globalThis.taken") === "Cart, and the invoices");
+    await late.getByRole("button", { name: "Send as a message" }).tap();
+    await until(() => pc.typed.length === 1);
+    deepEqual(pc.typed, ["pay gets > Which parts?\n> \n> - first\n\nCart, and the invoices"]);
+    await gone(late);
+    await Bun.sleep(1_500);
+    equal(await box(page).inputValue(), "");
+    // a yes that was meant for something else is none to what the agent does now
+    pc.next = (request) => { pc.gone("question:q2"); return { request, result: "gone", now: null }; };
+    pc.put(push("q2"));
+    await tap(option(page, 1));
+    await see(late.getByRole("button", { name: "Dismiss" }));
+    equal(await late.getByRole("button").count(), 1);
+    await late.getByRole("button", { name: "Dismiss" }).tap();
+    // what may have been typed all the same is not sent once more
+    pc.next = (request) => { pc.gone("question:q3"); return { request, result: "unclear" }; };
+    pc.put(inWords({ id: "q3" }));
+    await tap(option(page, 1));
+    await see(late.getByRole("button", { name: "Copy" }));
+    equal(await late.getByRole("button", { name: "Send as a message" }).count(), 0);
+  } },
+
   "a message begun before the question is no answer to it, nor an answer a message once the question is gone": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     await open();
     await box(page).fill("1");
-    pc.put({ ...push(), write: true });
+    pc.put(inWords({ write: true }));
     await see(card(page));
     await ready(option(page, 1));
     await page.getByRole("button", { name: "Send", exact: true }).tap();
@@ -298,7 +440,7 @@ export const WAYS: Ways = {
     await write(page, "2");
     await gone(card(page));
     deepEqual(pc.typed, ["pay answers q1: 2"]);
-    pc.put({ ...push(), id: "q2", write: true });
+    pc.put(inWords({ id: "q2", write: true }));
     await see(card(page));
     await box(page).fill("the second one");
     pc.gone("question:q2");
@@ -4873,7 +5015,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await see(page.getByText("cli-tools").first());
   } },
 
-  "what the old client sends, and an answer, stand in no second box": { async walk({ page, open }) {
+  "what the old client sends, and an answer, stand in no second box": { async walk({ page, pc, open }) {
     await page.addInitScript(`if (!localStorage.seeded) Object.assign(localStorage, { seeded: "1", "ovis:pane-lifetime:local": "first", "ovis:composer-draft:export": "did it go?", "ovis:composer-command:ovis:composer-draft:export": "x:1", "ovis:composer-draft:retry": "on its way", "ovis:composer-sending:ovis:composer-draft:retry": JSON.stringify({ sent: "on its way", at: Date.now() }) })`);
     const old = (pane: string): Promise<unknown> => page.evaluate(`localStorage["ovis:composer-draft:${pane}"] ?? null`);
     for (const [pane, words] of [["export", "did it go?"], ["retry", "on its way"]] as const) {
@@ -4892,6 +5034,7 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await other.evaluate("localStorage.removeItem('ovis:composer-draft:retry'); localStorage.removeItem('ovis:composer-sending:ovis:composer-draft:retry')");
     await gone(page.getByText("may not have arrived"));
     await until(async () => { await box(page).fill("and this too"); return await old("retry") === "and this too"; });
+    pc.put(inWords());
     await open("/next/pane/pay");
     await box(page).fill("an answer");
     equal(await old("pay"), null);
@@ -5986,6 +6129,13 @@ async function elsewhere(page: Page, open: Way["open"]): Promise<void> {
   await open("/next/pane/count");
   await see(page.getByRole("heading", { name: "재고 세기" }));
 }
+/** To another pane by its row in the list, and back. */
+async function beside(page: Page): Promise<void> {
+  await page.locator("a[href$='/pane/count']").first().tap();
+  await gone(card(page));
+  await page.goBack();
+  await see(card(page));
+}
 /** Runs in a page before its own scripts: sounds are on, and what would be played is written down instead. */
 function played(): void {
   localStorage.setItem("ovis:settings", JSON.stringify({ alertSound: true, alertDone: "always" }));
@@ -6006,6 +6156,8 @@ function asks(pc: ScriptedPc, pane: string, more: Partial<Question> = {}): void 
   pc.gone(...[...pc.entities].flatMap(([key, entity]) => entity.kind === "question" && entity.pane === pane ? [key] : []));
   pc.put({ ...push(id), pane, ...more });
 }
+/** What an agent asks in words of its own; `push` is what it wants to be allowed. */
+const inWords = (more: Partial<Question> = {}): Question => ({ ...push(), text: "Which parts?", about: null, prose: true, options: ["Cart", "Search", "Checkout"].map((label, at) => ({ id: String(at + 1), label, detail: null })), ...more });
 const card = (page: Page): Locator => page.getByRole("region", { name: "Question" });
 const option = (page: Page, nth: number): Locator => card(page).locator(".option").nth(nth - 1);
 export const box = (page: Page): Locator => page.locator(".composer textarea");
