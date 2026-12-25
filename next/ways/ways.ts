@@ -6976,6 +6976,18 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await see(search(page));
   } },
 
+  // until the last of them was here Safari on a Mac or an iPhone would draw no frame of the page, which WebKit does not do on a CI runner
+  "what comes after the first picture brings no file of style, and letters that were lost on their way come with a terminal": { async walk({ page, pc, open }) {
+    await page.route(/\/font-[^/]+\.css$/, (route) => route.abort(), { times: 1 });
+    const lost = page.waitForEvent("requestfailed", (request) => request.url().includes("/font-"));
+    await open();
+    await lost;
+    equal(pc.parts.some((path) => path.includes("/font-")), false);
+    await tap(page.getByRole("link", { name: "Terminal" }));
+    await until(() => page.evaluate(() => [...document.fonts].some(({ family }) => family.includes("Ovis Korean"))));
+    equal(await page.locator("link[rel=stylesheet]").count(), 1);
+  } },
+
   "the sizes, the font and the width somebody chose for their chats hold here too": { async walk({ page, open }) {
     const measure = async (): Promise<{ said: number; app: number; font: string; wide: string }> => {
       await page.locator(".says").first().waitFor();
