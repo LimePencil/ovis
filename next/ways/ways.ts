@@ -4800,6 +4800,28 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
     await stand("README.md", `localhost:${served.port}`);
   } },
 
+  "who followed links in the box of a web page gets out of it at once, and everything still leads somewhere": { async walk({ page, open }) {
+    using served = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: ({ url }) => new Response(`<h1>${new URL(url).pathname}</h1><a href=/two>On</a><a href=/three>Further</a>`, { headers: { "content-type": "text/html" } }) });
+    const frame = page.frameLocator("iframe"), chat = card(page), head = page.locator("main > header");
+    await open("/next/pane/pay");
+    await see(chat);
+    for (const steps of [["On"], ["On", "Further"], ["Further", "On"]]) {
+      // an older browser does not say which of the places are these screens' own
+      if (steps[0] === "Further") await page.evaluate("Object.defineProperty(window, 'navigation', { value: undefined, configurable: true })");
+      await tap(page.getByRole("button", { name: "More" }).first());
+      await tap(page.getByText("Web page"));
+      await page.getByRole("textbox", { name: "Address on this PC" }).fill(String(served.port));
+      await page.keyboard.press("Enter");
+      await see(frame.getByRole("heading", { name: "/", exact: true }));
+      for (const step of steps) { await frame.getByRole("link", { name: step }).tap(); await see(frame.getByRole("heading", { name: step === "On" ? "/two" : "/three" })); }
+      await tap(page.getByRole("link", { name: "Back", exact: true }));
+      await see(chat);
+    }
+    await tap(head.getByRole("link", { name: /^Back/ }));
+    await see(page.getByRole("heading", { name: "Agents" }).or(page.locator(".list")).first());
+    ok(page.url().endsWith("/next/"));
+  } },
+
   "a page the agent opened is told in one line over the message, which a press opens, and not again once somebody knows of it": { size: { width: 1400, height: 800 }, async walk({ page, pc, open }) {
     using served = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("<h1>Payments</h1>", { headers: { "content-type": "text/html" } }) });
     const url = `http://localhost:${served.port}/shop`, line = page.getByText("Opened a page"), link = page.getByRole("link", { name: `localhost:${served.port}/shop`, exact: true }), opens = (page: string): void => pc.change("export", { page: { url: page, at: Date.now() } });
@@ -5389,7 +5411,11 @@ Press <kbd>Ctrl</kbd> + <kbd>C</kbd> to stop it.
 
   "what comes in while a phone goes back from a pane that ended does not leave that behind its list": { async walk({ page, pc, open }) {
     // a phone takes a moment for it
-    await page.addInitScript(() => { const back = history.back.bind(history); history.back = () => { setTimeout(back, 500); }; });
+    await page.addInitScript(() => {
+      const go = history.go.bind(history), { navigation } = window as unknown as { navigation?: { traverseTo(key: string): unknown } }, to = navigation?.traverseTo.bind(navigation);
+      history.go = (by) => { setTimeout(go, 500, by); };
+      if (navigation) navigation.traverseTo = (key) => { const committed = new Promise<void>((done) => { setTimeout(() => { to!(key); done(); }, 500); }); return { committed, finished: committed }; };
+    });
     pc.gone("question:q1");
     await open("/next/");
     await page.getByRole("link", { name: /환불 화면/ }).first().tap();
@@ -6959,7 +6985,8 @@ const rowOf = (agents: Locator, name: string): Locator => agents.locator("li > d
 /** The field of the search, while one types into it. */
 const search = (page: Page): Locator => page.locator("input[type=search]:focus");
 /** The browser goes back in its history once it is let: `ways` has each step that waits. */
-const slowBack = (page: Page): Promise<unknown> => page.addInitScript(`window.ways = []; for (const name of ["back", "go"]) { const own = History.prototype[name]; History.prototype[name] = function (...to) { ways.push(() => own.apply(this, to)); }; }`);
+const slowBack = (page: Page): Promise<unknown> => page.addInitScript(`window.ways = []; for (const name of ["back", "go"]) { const own = History.prototype[name]; History.prototype[name] = function (...to) { ways.push(() => own.apply(this, to)); }; }
+  if (window.Navigation) { const own = Navigation.prototype.traverseTo; Navigation.prototype.traverseTo = function (key) { const committed = new Promise((done) => { ways.push(() => { own.call(this, key).committed.then(done); }); }); return { committed, finished: committed }; }; }`);
 
 /** Opens a pane at rest, and waits until what is there already is no news. */
 async function elsewhere(page: Page, open: Way["open"]): Promise<void> {
