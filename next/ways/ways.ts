@@ -1718,6 +1718,63 @@ export const WAYS: Ways = {
     await gone(page.locator(".mine", { hasText: "invoices" }));
   } },
 
+  "a command is found by its letters and its description, /resume opens the list here, and what one printed stands below it": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("pay", { status: "done" });
+    pc.commands = [{ name: "compact", about: "Summarize the conversation" }, { name: "review", about: "Look at a pull request" }, { name: "simplify", about: "Review the changed code" }, { name: "resume", about: "Go on with an earlier one" }];
+    await open();
+    const rows = page.getByRole("option"), names = async (): Promise<string[]> => (await rows.allInnerTexts()).map((row) => row.split(/\s/)[0]!);
+    for (const [typed, found] of [["/cmpt", ["/compact"]], ["/rev", ["/review", "/simplify"]], ["/pull", ["/review"]]] as const) {
+      await box(page).fill(typed);
+      await until(async () => JSON.stringify(await names()) === JSON.stringify(found));
+    }
+    // in the middle of a sentence nothing is guessed
+    await box(page).fill("see /cmpt");
+    await Bun.sleep(200);
+    equal(await rows.count(), 0);
+    await write(page, "/cost");
+    const command = page.locator(".mine", { hasText: "/cost" });
+    await see(command.getByText("Its answer is in the terminal."));
+    await see(command.getByRole("link", { name: "See the terminal" }));
+    pc.say("pay", { type: "note", id: "printed", at: Date.now(), of: "output", text: "Total cost: $0.12" });
+    const output = page.getByText("Total cost: $0.12");
+    await see(output);
+    await gone(command.getByText("Its answer is in the terminal."));
+    ok((await command.boundingBox())!.y < (await output.boundingBox())!.y);
+    const typed = pc.typed.length;
+    await write(page, "/resume");
+    await until(() => new URL(page.url()).pathname.endsWith("/earlier"));
+    equal(pc.typed.length, typed);
+    // of a program that this list has nothing of, the words go to it
+    pc.earlier.delete("/home/me/shop");
+    await open();
+    await write(page, "/resume");
+    await until(() => pc.typed.length === typed + 1);
+  } },
+
+  "whoever was led to the view of a command is led back once it is closed there": { async walk({ page, pc, open }) {
+    pc.gone("question:q1");
+    pc.change("pay", { status: "done" });
+    pc.opens.add("/config");
+    await open();
+    await write(page, "/config");
+    await see(page.getByText("Opened for /config"));
+    await Bun.sleep(2_500);
+    await see(page.getByText("Opened for /config"));
+    pc.viewing.clear();
+    await until(() => !page.url().endsWith("/terminal"));
+    await see(box(page));
+    equal(await page.getByText("Opened for /config").count(), 0);
+    // nobody is taken away from words they began there
+    await write(page, "/config");
+    await see(page.getByText("Opened for /config"));
+    pc.lines.set("pay", "and th");
+    pc.viewing.clear();
+    await Bun.sleep(3_500);
+    ok(page.url().endsWith("/terminal"));
+    pc.lines.clear();
+  } },
+
   "nobody who has gone on writing, or waited for a connection, is led away for a command": { async walk({ page, pc, open }) {
     pc.gone("question:q1");
     pc.change("pay", { status: "done" });
@@ -1754,7 +1811,7 @@ export const WAYS: Ways = {
 
   "a key that is held sends no command it took from the list, and stops nobody": { size: { width: 1200, height: 800 }, device: { platform: "Linux x86_64", touch: 0 }, async walk({ page, pc, open }) {
     pc.gone("question:q1");
-    pc.commands = [{ name: "clear", about: "Start anew" }];
+    pc.commands = [{ name: "clear", about: "Start anew" }, { name: "logs", about: "Login and what came after it" }];
     pc.change("pay", { status: "working" });
     await open();
     const hold = async (key: string): Promise<void> => { for (let i = 0; i < 4; i++) await page.keyboard.down(key); await page.keyboard.up(key); };
@@ -1773,6 +1830,17 @@ export const WAYS: Ways = {
     await hold("Enter");
     await until(() => pc.typed.length === 1);
     deepEqual(pc.typed, ["pay gets /clear"]);
+    // nor does Enter take what is only a guess in the place of a command that no list has, unless somebody chose it
+    const guess = page.getByRole("option", { name: /logs/ });
+    await box(page).fill("/login");
+    await see(guess);
+    await page.keyboard.press("Enter");
+    await until(() => pc.typed.at(-1) === "pay gets /login");
+    await box(page).fill("/login");
+    await see(guess);
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    equal(await box(page).inputValue(), "/logs ");
     // nor does the Escape that gives up a search go on in the terminal, which has the keyboard again after it
     const terminal = pc.terminal("retry"), types = (): Promise<void> => until(() => page.evaluate("document.activeElement?.matches('.terminal textarea') === true"));
     await open("/next/pane/retry/terminal");
