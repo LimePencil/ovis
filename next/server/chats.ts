@@ -1,3 +1,4 @@
+import { readFile, stat } from "node:fs/promises";
 import type { Agent, Picture, Records } from "../agents/agent.ts";
 import { agentOf } from "../agents/index.ts";
 import { typedByCore } from "../agents/jsonl.ts";
@@ -231,17 +232,20 @@ export class Chats {
     return new Map(marks.flat());
   }
 
-  /** The whole of what a dialog shows only a part of: the record's call that has no answer yet and holds that part. null where two do. */
-  async whole(pane: string, part: string): Promise<string | null> {
+  /** The whole of what a dialog shows only a part of, or a `plan` as it stands now: from the record's call that has no answer yet and holds that part. null where two do. `changed`: since that call. */
+  async whole(pane: string, part: string, plan = false): Promise<{ text: string; changed: boolean } | null> {
     const { chat } = await this.find(pane);
     if (!chat) return null;
-    const found = new Set<string>();
+    const found = new Map<string, boolean>();
     for (const entry of (await chat.records.read(chat.record))!.entries) {
       if (entry.type !== "tool" || entry.ok !== null) continue;
-      const all = givenOf((await chat.records.detail(chat.record, entry.id))?.given ?? {});
-      if (all && holds(all, part)) found.add(all);
+      const given = (await chat.records.detail(chat.record, entry.id))?.given ?? {}, said = plan ? given["plan"] : givenOf(given);
+      if (typeof said !== "string") continue;
+      const text = plan ? await planIn(given["planFilePath"]) ?? said : said;
+      if (text && (holds(said, part) || holds(text, part))) found.set(text, text.trim() !== said.trim());
     }
-    return found.size === 1 ? [...found][0]! : null;
+    const [one] = found;
+    return found.size === 1 ? { text: one![0], changed: one![1] } : null;
   }
 
   async #linesOf(records: Records, path: string): Promise<string[]> {
@@ -283,6 +287,12 @@ async function startOf(pids: string): Promise<number> {
     return seconds === undefined ? [] : [((Number(days) * 24 + Number(hours)) * 60 + Number(minutes)) * 60 + Number(seconds) + 1];
   });
   return ages.length > 0 ? Date.now() - Math.max(...ages) * 1_000 : 0;
+}
+
+/** A plan's file, which somebody may have changed since: what stands there a yes goes to, also where the dialog still draws the plan of before. */
+async function planIn(path: unknown): Promise<string | null> {
+  const file = typeof path === "string" && path.endsWith(".md") ? await stat(path).catch(() => null) : null;
+  return file?.isFile() && file.size < 1_000_000 ? readFile(path as string, "utf8") : null;
 }
 
 /** Everything a tool was given, its texts as they are and not as JSON has them. */
