@@ -47,7 +47,7 @@ function handedIn(screen: string, choice: Choice): string | null {
   throw new Error("It never handed the answer in");
 }
 
-it.each(dialogs.filter((name) => !name.includes("tabs-typed")))("hands in the option that was chosen: %s", (name) => {
+it.each(dialogs.filter((name) => !/tabs-typed|auto-check/.test(name)))("hands in the option that was chosen: %s", (name) => {
   const screen = recorded(name);
   for (const { id, label } of question(screen)!.options) {
     const given = handedIn(screen, { options: [id], text: null })!;
@@ -73,6 +73,16 @@ it("hands in one's own words, alone and beside ticks", () => {
   }
   expect(handedIn(recorded("2.1.340-ask-multi-120.ansi"), { options: ["1", "3"], text: "docs" })).toBe("Lint, Unit, docs");
   expect(handedIn(recorded("2.1.356-approve-bash.txt"), { options: [], text: "only on Friday" })).toBeNull();
+});
+
+it("offers what its keys do where the safety check of auto mode does not get through", () => {
+  const screen = recorded("2.1.356-auto-check.txt"), asked = question(screen)!;
+  expect(asked).toMatchObject({ text: "Auto mode can't check actions in this session", many: false, write: false, options: [{ label: "Stay in auto mode" }, { label: "Leave for accept edits mode and stop" }] });
+  expect(asked.about).toContain("These then run without asking: file edits and commands such as rm and cp in your working folders");
+  expect(["1", "2"].map((id) => press(screen, { options: [id], text: null }))).toMatchObject([{ key: "enter", last: true }, { key: "shift+tab", last: true }]);
+  expect(press(screen, { options: [], text: "stay" })).toBeNull();
+  // the same one in a narrow pane, where the address in it has two rows
+  expect(question(recorded("2.1.357-auto-check-47.txt"))).toEqual({ ...asked, about: asked.about!.replace("18461", "42815") });
 });
 
 /** Which tab is the open one, only its colour tells. */
