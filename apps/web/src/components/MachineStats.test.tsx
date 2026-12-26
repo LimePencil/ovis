@@ -15,6 +15,7 @@ import { PcLoadStatus } from "./MachineStats.tsx";
 import { MobilePcLoad } from "./MobilePcLoad.tsx";
 import { StatusBar } from "./StatusBar.tsx";
 
+const DATA_PATH = "/data/mounted-volumes/production/project-archives";
 const REPORT: SystemReport = {
   sampled_at: 1_700_000_000_000,
   platform: "linux",
@@ -25,7 +26,7 @@ const REPORT: SystemReport = {
   uptime_s: 90_000,
   disks: [
     { path: "/", used: 220 * 1024 ** 3, total: 500 * 1024 ** 3, percent: 44 },
-    { path: "/data", used: 100 * 1024 ** 3, total: 1000 * 1024 ** 3, percent: 10 },
+    { path: DATA_PATH, used: 100 * 1024 ** 3, total: 1000 * 1024 ** 3, percent: 10 },
   ],
 };
 
@@ -139,18 +140,24 @@ describe("PC load details", () => {
       expect(head.textContent).toBe("workstation");
       expect(getComputedStyle(head).textTransform).not.toBe("uppercase");
 
-      expect(popover.textContent).toContain("12 GB / 32 GB");
+      expect(popover.textContent).toContain("12 / 32 GB");
       expect(popover.textContent).toContain("1.25 · 0.90 · 0.75");
-      expect(popover.textContent).toContain("8 cores");
+      expect(popover.textContent).toContain("≈1.6 / 8 cores");
       expect(popover.textContent).toContain("1d 1h");
-      expect(popover.textContent).toContain("220 GB / 500 GB");
-      expect(popover.textContent).toContain("/data");
-      expect(popover.textContent).toContain("100 GB / 1000 GB");
+      expect(Array.from(popover.querySelectorAll(".stats-disks li"), (row) => [
+        row.querySelector(".stats-meter-label")?.textContent,
+        row.querySelector(".stats-meter-value")?.textContent,
+        row.querySelector('[role="meter"]')?.getAttribute("aria-valuetext"),
+      ])).toEqual([
+        ["Disk (/)", "44%", "44% (220 / 500 GB)"],
+        [`Disk (${DATA_PATH})`, "10%", "10% (100 / 1000 GB)"],
+      ]);
+      expect(popover.querySelector(".stats-disks li:last-child .stats-meter-label")?.getAttribute("title")).toBe(DATA_PATH);
       await api.settle();
       expect(api.requests()).toEqual(["/api/system", "/api/system?gpu=1"]);
-      expect(popover.querySelectorAll('[role="meter"]')).toHaveLength(9);
+      expect(popover.querySelectorAll('[role="meter"]')).toHaveLength(8);
       const gpuList = popover.querySelector(".stats-gpus")!;
-      expect(Array.from(gpuList.querySelectorAll("li > span:first-child"), (name) => name.textContent)).toEqual([
+      expect(Array.from(popover.querySelectorAll("h3"), (name) => name.textContent)).toEqual([
         "Twin adapter (1)", "Twin adapter (2)", "Dedicated adapter",
       ]);
       expect(Array.from(gpuList.querySelectorAll('[role="meter"]'), (meter) => [
@@ -215,6 +222,7 @@ describe("PC load details", () => {
       expect(document.activeElement).toBe(trigger);
       await api.settle();
       expect(api.requests()).toEqual(["/api/system", "/api/system?gpu=1"]);
+      expect(details.querySelector(".stats-gpu-readings h3")?.textContent).toBe("GPU");
       expect(details.querySelector(".stats-gpus")?.textContent).toContain("Dedicated adapter");
       expect(details.querySelector('.stats-gpus [aria-label="VRAM for Dedicated adapter"]')?.getAttribute("aria-valuetext")).toBe("13% (512 MB / 4.0 GB)");
       expect(trigger.querySelectorAll(".mobile-load-track")).toHaveLength(3);
