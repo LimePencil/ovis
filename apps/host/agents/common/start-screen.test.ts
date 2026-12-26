@@ -100,6 +100,22 @@ describe("startScreenMetadata", () => {
     }
   });
 
+  it("skips a current directory that looks like a Codex model and Fast setting", () => {
+    const row = "~/work high fast · GPT-6 Sol high · Context 100% left";
+    const screen = CODEX.replace("GPT-6-Luna medium fast · /tmp/test-project", row);
+    const standard = { model: "gpt-6-sol", reasoning_effort: "high", fast_mode: false };
+    expect(codexLiveFooter(screen)).toEqual(standard);
+    expect(startScreenMetadata("codex-transcript", screen)).toEqual(standard);
+    expect(codexLiveFooter(screen.replace("GPT-6 Sol high · ", "")).fast_mode).toBeUndefined();
+  });
+
+  it.each(["\n  third line", "      indented code"])("keeps Fast while editing a boxed multiline Codex draft (%#)", (continuation) => {
+    const rule = "─".repeat(80);
+    const screen = [rule, "› test", continuation, rule, "  GPT-6.3 Astra high fast · ~"].join("\n");
+    expect(codexLiveFooter(screen)).toEqual({ model: "gpt-6.3-astra", reasoning_effort: "high", fast_mode: true });
+    expect(codexLiveFooter(screen.replace(rule, "")).fast_mode).toBeUndefined();
+  });
+
   it("reads the live Fast footer after the Codex banner has scrolled away", () => {
     const fast = [
       "• The quoted footer was:",

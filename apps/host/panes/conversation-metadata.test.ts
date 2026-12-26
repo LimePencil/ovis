@@ -33,8 +33,10 @@ describe("recorded conversation model settings", () => {
 
   it("reads Fast from main Claude usage and resets on the next unknown snapshot", () => {
     const assistant = (speed?: string) => ({ type: "assistant", message: { model: "claude-opus-4-6", usage: { speed } } });
-    const sidechain = { ...assistant("standard"), isSidechain: true };
-    expect(parseConversationMetadata(jsonl(assistant("fast"), sidechain), "claude-transcript").fast_mode).toBe(true);
+    const main = { ...assistant("fast"), effort: "high" };
+    const sidechain = { type: "assistant", isSidechain: true, effort: "low", message: { model: "claude-haiku-4-5", usage: { speed: "standard" } } };
+    expect(parseConversationMetadata(jsonl(main, sidechain), "claude-transcript"))
+      .toEqual({ model: "claude-opus-4-6", reasoning_effort: "high", fast_mode: true });
     expect(parseConversationMetadata(jsonl(assistant("fast"), assistant("standard")), "claude-transcript").fast_mode).toBe(false);
     expect(parseConversationMetadata(jsonl(assistant("fast"), assistant()), "claude-transcript").fast_mode).toBeUndefined();
   });
