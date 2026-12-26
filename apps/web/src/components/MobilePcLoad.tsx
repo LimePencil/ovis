@@ -1,18 +1,11 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { formatCapacity, GpuReadings } from "./MachineStats.tsx";
 import { PcSourceMenu } from "./PcSourceMenu.tsx";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
 import { useT } from "../lib/i18n.ts";
 import { usePhoneSheetBack } from "../lib/sheetHistory.ts";
 import { useSystemStats, type SystemState } from "../lib/system.ts";
-import { formatBytes, formatPercentValue, fullestDisk } from "../lib/systemReport.ts";
-
-function formatCapacity(used: number, total: number): string {
-  const usedText = formatBytes(used);
-  const totalText = formatBytes(total);
-  const [usedValue, usedUnit] = usedText.split(" ");
-  const [, totalUnit] = totalText.split(" ");
-  return `${usedUnit === totalUnit ? usedValue : usedText} / ${totalText}`;
-}
+import { formatPercentValue, fullestDisk } from "../lib/systemReport.ts";
 
 type LoadPc = { machine: Machine; name: string; online: boolean };
 type Selection = { kind: "session" } | { kind: "override"; id: string } | null;
@@ -37,22 +30,25 @@ function useLoadMetrics(report: SystemState["report"]) {
 
 function LoadReadings({ stats, metrics }: { stats: SystemState; metrics: ReturnType<typeof useLoadMetrics> }) {
   const t = useT();
-  if (stats.unavailable || stats.report === null || metrics.every(({ percent }) => percent === null)) {
+  if (stats.unavailable || stats.report === null || (metrics.every(({ percent }) => percent === null) && !stats.report.gpus?.length)) {
     return <p className="mobile-load-status" role="status">{t(stats.report === null && !stats.unavailable ? "Loading…" : "Unavailable")}</p>;
   }
-  return <dl>
-    {metrics.map(({ kind, label, title, percent, capacity, path }) => <div key={kind} data-metric={kind}>
-      <dt><span title={title}>{label}</span>{capacity && <> <span className="mobile-load-capacity" title={path}>{capacity}</span></>}</dt>
-      <dd>
-        {percent === null ? <><span aria-hidden="true">—</span><span className="visually-hidden">{t("Not measured")}</span></> : formatPercentValue(percent)}
-        <span className="mobile-load-track" aria-hidden="true" style={{ "--load-fill": `${percent ?? 0}%` } as CSSProperties} />
-      </dd>
-    </div>)}
-  </dl>;
+  return <>
+    <dl>
+      {metrics.map(({ kind, label, title, percent, capacity, path }) => <div key={kind} data-metric={kind}>
+        <dt><span title={title}>{label}</span>{capacity && <> <span className="mobile-load-capacity" title={path}>{capacity}</span></>}</dt>
+        <dd>
+          {percent === null ? <><span aria-hidden="true">—</span><span className="visually-hidden">{t("Not measured")}</span></> : formatPercentValue(percent)}
+          <span className="mobile-load-track" aria-hidden="true" style={{ "--load-fill": `${percent ?? 0}%` } as CSSProperties} />
+        </dd>
+      </div>)}
+    </dl>
+    <GpuReadings gpus={stats.report.gpus} />
+  </>;
 }
 
 function InspectedPcReadings({ machine }: { machine: Machine }) {
-  const stats = useSystemStats(machine.id, true, machine.herdr?.version ?? "");
+  const stats = useSystemStats(machine.id, true, machine.herdr?.version ?? "", true);
   const metrics = useLoadMetrics(stats.report);
   return <LoadReadings stats={stats} metrics={metrics} />;
 }
@@ -68,7 +64,7 @@ export function MobilePcLoad({ machine, name, options, active }: { machine: Mach
     ? options.find((option) => option.online && option.machine.id === selection.id)
     : undefined;
   const override = inspected?.machine;
-  const stats = useSystemStats(machine.id, active && override === undefined, machine.herdr?.version ?? "");
+  const stats = useSystemStats(machine.id, active && override === undefined, machine.herdr?.version ?? "", selection !== null);
   const glance = useLoadMetrics(stats.report);
   const canOpen = glance.some(({ percent }) => percent !== null)
     || ((stats.unavailable || stats.report !== null) && options.some((pc) => pc.online && pc.machine.id !== machine.id));
@@ -119,7 +115,7 @@ export function MobilePcLoad({ machine, name, options, active }: { machine: Mach
           data-unmeasured={percent === null ? "" : undefined} style={percent === null ? undefined : { "--load-fill": `${percent}%` } as CSSProperties} />)}
       </span>
     </button>
-    {open && <section id={id} className="mobile-load-details" aria-labelledby={`${id}-name`} tabIndex={-1}>
+    {open && <section id={id} className="mobile-load-details" aria-labelledby={`${id}-name`} tabIndex={0}>
       {hasPicker
         ? <div className="mobile-load-picker">
           <h2 id={`${id}-name`}>{t("System")}</h2>

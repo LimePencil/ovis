@@ -29,6 +29,16 @@ const REPORT: SystemReport = {
   ],
 };
 
+const GPU_REPORT: SystemReport = {
+  ...REPORT,
+  gpus: [
+    { name: "Twin adapter", percent: 0, vram: { used: 2 * 1024 ** 3, total: 8 * 1024 ** 3 } },
+    { name: "Twin adapter", percent: 61, vram: null },
+    { name: "Dedicated adapter", percent: null, vram: { used: 512 * 1024 ** 2, total: 4 * 1024 ** 3 } },
+    { name: "Unmeasured adapter", percent: null, vram: null },
+  ],
+};
+
 const localPc = (patch: Partial<Machine> = {}): Machine =>
   ({ id: "local", kind: "local", name: "workstation", enabled: true, state: "connected", snapshot: null, error: null, remote_ovis: null, ...patch }) as unknown as Machine;
 
@@ -60,13 +70,14 @@ describe("PC load details", () => {
     }
   });
 
-  const mockSystem = (report = REPORT) => {
+  const mockSystem = (report = REPORT, details = report) => {
     const pending: Promise<void>[] = [];
+    const requests: string[] = [];
     const spy = spyOn(globalThis, "fetch").mockImplementation(((input: RequestInfo | URL) => {
       const url = input instanceof Request ? input.url : input.toString();
-      const res = url.includes("/system")
-        ? new Response(JSON.stringify(report), { status: 200, headers: { "content-type": "application/json" } })
-        : new Response(JSON.stringify({}), { status: 404, headers: { "content-type": "application/json" } });
+      if (!url.includes("/system")) return Promise.resolve(Response.json({}, { status: 404 }));
+      requests.push(url);
+      const res = Response.json(url.endsWith("?gpu=1") ? details : report);
       const read = res.json.bind(res);
       const parsed = Promise.withResolvers<void>();
       res.json = () => read().finally(() => parsed.resolve());
@@ -78,7 +89,7 @@ describe("PC load details", () => {
         while (pending.length > 0) await Promise.all(pending.splice(0));
       });
     };
-    return { settle, calls: () => spy.mock.calls.length, restore: () => spy.mockRestore() };
+    return { settle, calls: () => spy.mock.calls.length, requests: () => requests, restore: () => spy.mockRestore() };
   };
 
   it("opens a non-dialog details region from the status bar with real PC casing, memory bytes, load averages, uptime and disks, and closes on Escape or outside press", async () => {
@@ -89,7 +100,7 @@ describe("PC load details", () => {
     ].join("\n");
     page.window.document.head.appendChild(styleEl);
 
-    const api = mockSystem();
+    const api = mockSystem(REPORT, GPU_REPORT);
     try {
       await page.render(createElement(SettingsProvider, null,
         createElement(StatusBar, {
@@ -110,6 +121,7 @@ describe("PC load details", () => {
 
       const trigger = page.one<HTMLButtonElement>("button.status-bar-load");
       expect(trigger.textContent).toBe("CPU 20% · Memory 38% · Disk 44%");
+      expect(api.requests()).toEqual(["/api/system"]);
       expect(trigger.getAttribute("aria-expanded")).toBe("false");
       expect(page.window.document.querySelector(".pc-load-popover")).toBeNull();
 
@@ -134,7 +146,22 @@ describe("PC load details", () => {
       expect(popover.textContent).toContain("220 GB / 500 GB");
       expect(popover.textContent).toContain("/data");
       expect(popover.textContent).toContain("100 GB / 1000 GB");
-      expect(popover.querySelectorAll('[role="meter"]')).toHaveLength(5);
+      await api.settle();
+      expect(api.requests()).toEqual(["/api/system", "/api/system?gpu=1"]);
+      expect(popover.querySelectorAll('[role="meter"]')).toHaveLength(9);
+      const gpuList = popover.querySelector(".stats-gpus")!;
+      expect(Array.from(gpuList.querySelectorAll("li > span:first-child"), (name) => name.textContent)).toEqual([
+        "Twin adapter (1)", "Twin adapter (2)", "Dedicated adapter",
+      ]);
+      expect(Array.from(gpuList.querySelectorAll('[role="meter"]'), (meter) => [
+        meter.getAttribute("aria-label"), meter.getAttribute("aria-valuetext"),
+      ])).toEqual([
+        ["GPU usage for Twin adapter (1)", "0%"],
+        ["VRAM for Twin adapter (1)", "25% (2.0 / 8.0 GB)"],
+        ["GPU usage for Twin adapter (2)", "61%"],
+        ["VRAM for Dedicated adapter", "13% (512 MB / 4.0 GB)"],
+      ]);
+      expect(trigger.textContent).toBe("CPU 20% · Memory 38% · Disk 44%");
 
       // hover background in StatusBar.css resolves a root token (not sidebar-scoped --side-hover)
       const statusBarCss = readFileSync(join(import.meta.dir, "StatusBar.css"), "utf8");
@@ -146,6 +173,8 @@ describe("PC load details", () => {
       expect(trigger.getAttribute("aria-expanded")).toBe("false");
       expect(page.window.document.querySelector(".pc-load-popover")).toBeNull();
       expect(page.window.document.activeElement).toBe(trigger as never);
+      await api.settle();
+      expect(api.requests()).toEqual(["/api/system", "/api/system?gpu=1", "/api/system"]);
 
       await act(async () => { trigger.click(); });
       expect(trigger.getAttribute("aria-expanded")).toBe("true");
@@ -162,7 +191,7 @@ describe("PC load details", () => {
   });
 
   it("shows compact sidebar readings on demand and dismisses the details from the trigger or outside", async () => {
-    const api = mockSystem();
+    const api = mockSystem(REPORT, GPU_REPORT);
     try {
       const render = (active: boolean) => page.render(createElement(SettingsProvider, null, createElement(MobilePcLoad, { machine: localPc(), name: "workstation", options: [], active })));
       await render(false);
@@ -184,6 +213,11 @@ describe("PC load details", () => {
       expect(details.querySelector('[title="/"]')?.textContent).toBe("220 / 500 GB");
       expect(Array.from(details.querySelectorAll("dd"), (value) => value.textContent)).toEqual(["20%", "38%", "44%"]);
       expect(document.activeElement).toBe(trigger);
+      await api.settle();
+      expect(api.requests()).toEqual(["/api/system", "/api/system?gpu=1"]);
+      expect(details.querySelector(".stats-gpus")?.textContent).toContain("Dedicated adapter");
+      expect(details.querySelector('.stats-gpus [aria-label="VRAM for Dedicated adapter"]')?.getAttribute("aria-valuetext")).toBe("13% (512 MB / 4.0 GB)");
+      expect(trigger.querySelectorAll(".mobile-load-track")).toHaveLength(3);
 
       await act(async () => {
         page.window.document.activeElement?.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -221,14 +255,17 @@ describe("PC load details", () => {
       await api.settle();
       expect(api.calls()).toBe(2);
 
+      await act(async () => { page.one<HTMLButtonElement>(".mobile-load-trigger").click(); });
+      await api.settle();
+      expect(api.requests()).toEqual(["/api/system", "/api/system", "/api/system?gpu=1"]);
       await render(false);
       expect(document.querySelector(".mobile-load-trigger")).toBeNull();
       await act(async () => { jest.advanceTimersByTime(5000); });
-      expect(api.calls()).toBe(2);
+      expect(api.calls()).toBe(3);
 
       await render(true);
       await api.settle();
-      expect(api.calls()).toBe(3);
+      expect(api.requests()).toEqual(["/api/system", "/api/system", "/api/system?gpu=1", "/api/system"]);
     } finally {
       jest.useRealTimers();
       api.restore();
@@ -258,10 +295,11 @@ describe("PC load details", () => {
     let remoteReply = Promise.withResolvers<Response>();
     using _api = spyOn(globalThis, "fetch").mockImplementation((async (input) => {
       const url = input instanceof Request ? input.url : input.toString();
-      if (!url.endsWith("/system")) return Response.json({}, { status: 404 });
+      const path = url.split("?")[0]!;
+      if (!path.endsWith("/system")) return Response.json({}, { status: 404 });
       requests.push(url);
-      if (url.endsWith("/remote/system")) return remoteReply.promise.then((response) => response.clone());
-      if (url.endsWith("/other/system")) return Response.json({}, { status: 404 });
+      if (path.endsWith("/remote/system")) return remoteReply.promise.then((response) => response.clone());
+      if (path.endsWith("/other/system")) return Response.json({}, { status: 404 });
       return Response.json(REPORT);
     }) as typeof fetch);
     const picker = () => page.one<HTMLButtonElement>(".mobile-load-source");
@@ -288,7 +326,8 @@ describe("PC load details", () => {
         ["workstation", false], ["Studio · st01", false], ["Studio · st02", false], ["Laptop · Offline", true],
       ]);
       expect(cpu()).toBe("20%");
-      expect(requests).toEqual(["/api/system"]);
+      expect(requests).toEqual(["/api/system", "/api/system?gpu=1"]);
+      expect(document.querySelector(".stats-gpus")).toBeNull();
 
       await pick(offline.id);
       expect(picker().title).toBe(current.name);
@@ -297,11 +336,12 @@ describe("PC load details", () => {
       expect(page.one(".mobile-load-trigger").getAttribute("aria-label")).toBe("Hide system details for Studio · st01");
       expect(cpu()).toBeUndefined();
       expect(status()).toBe("Loading…");
-      await act(async () => { remoteReply.resolve(Response.json({ ...REPORT, cpu_percent: 70 })); });
+      await act(async () => { remoteReply.resolve(Response.json({ ...GPU_REPORT, cpu_percent: 70 })); });
       expect(cpu()).toBe("70%");
+      expect(document.querySelector(".mobile-load-details .stats-gpus")?.textContent).toContain("Twin adapter (2)");
       expect(page.one(".mobile-load-glance [data-metric=cpu]").style.getPropertyValue("--load-fill")).toBe("20%");
       await act(async () => { jest.advanceTimersByTime(5000); });
-      expect(requests).toEqual(["/api/system", "/api/machines/remote/system", "/api/machines/remote/system"]);
+      expect(requests).toEqual(["/api/system", "/api/system?gpu=1", "/api/machines/remote/system?gpu=1", "/api/machines/remote/system?gpu=1"]);
 
       for (let i = 0; i < 12; i += 1) await act(async () => { jest.advanceTimersByTime(5000); });
       expect(page.one(".mobile-load-glance [data-metric=cpu]").hasAttribute("data-unmeasured")).toBe(true);
@@ -317,6 +357,7 @@ describe("PC load details", () => {
       await act(async () => { remoteReply.resolve(Response.json({ ...REPORT, cpu_percent: 90 })); });
       expect(cpu()).toBeUndefined();
       expect(status()).toBe("Unavailable");
+      expect(document.querySelector(".stats-gpus")).toBeNull();
 
       await act(async () => {
         picker().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));

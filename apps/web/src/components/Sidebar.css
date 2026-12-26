@@ -301,6 +301,7 @@
   width: min(20em, 100%);
   max-height: calc(100dvh - 100% - var(--space-6) - env(safe-area-inset-bottom, 0px) - env(safe-area-inset-top, 0px));
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--space-3);
   border: var(--hairline) solid var(--border-hairline-active);
   border-radius: var(--radius-lg);
@@ -328,6 +329,7 @@
 }
 .mobile-load-picker h2 { flex: none; margin: 0; }
 .mobile-load-status { margin: 0; color: var(--text-dim); }
+.mobile-load-details .stats-gpu-readings { margin-top: var(--load-spacing); }
 .mobile-load-details dl {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr) max-content;

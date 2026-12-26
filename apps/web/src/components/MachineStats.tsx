@@ -21,26 +21,63 @@ const isWarn = (percent: number | null): boolean => percent !== null && !isHigh(
 const meterTone = (percent: number | null): MeterTone =>
   percent === null ? "stale" : isHigh(percent) ? "danger" : isWarn(percent) ? "warn" : "ok";
 
-function Meter({ label, percent, caption }: { label: string; percent: number | null; caption?: string | undefined }) {
+function Meter({ label, percent, caption, meterLabel = label }: { label: string; percent: number | null; caption?: string | undefined; meterLabel?: string }) {
   const value = percent === null ? 0 : Math.max(0, Math.min(100, percent));
   const high = isHigh(percent);
   const warn = isWarn(percent);
   const text = formatPercentValue(percent);
   return <span className={cn("stats-meter flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-2 gap-y-1", high && "is-high", warn && "is-warn")}>
     <span className="stats-meter-label min-w-0 max-w-full truncate font-medium text-text">{label}</span>
-    <span className="ml-auto inline-flex shrink-0 items-baseline gap-2 tabular-nums">
-      {caption && <span className="text-text-dim">{caption}</span>}
+    <span className="ml-auto inline-flex min-w-0 max-w-full flex-wrap items-baseline justify-end gap-x-2 tabular-nums">
+      {caption && <span className="min-w-0 wrap-anywhere text-text-dim">{caption}</span>}
       <span className={cn("stats-meter-value text-right font-semibold", high ? "text-status-blocked" : warn ? "text-notice" : "text-text-strong")}>{text}</span>
     </span>
     <UiMeterBar
       value={value}
       size="xs"
       tone={meterTone(percent)}
-      label={label}
+      label={meterLabel}
       valueText={caption ? `${text} (${caption})` : text}
       className="stats-bar flex-[1_0_100%]"
     />
   </span>;
+}
+
+export function formatCapacity(used: number, total: number): string {
+  const usedText = formatBytes(used);
+  const totalText = formatBytes(total);
+  const [usedValue, usedUnit] = usedText.split(" ");
+  const [, totalUnit] = totalText.split(" ");
+  return `${usedUnit === totalUnit ? usedValue : usedText} / ${totalText}`;
+}
+
+export function GpuReadings({ gpus = [] }: { gpus: SystemReport["gpus"] }) {
+  const t = useT();
+  if (gpus.length === 0) return null;
+  return <div className="stats-gpu-readings min-w-0 border-t border-border-hairline pt-2">
+    <h3 className="m-0 mb-2 font-semibold text-text-strong">{t("GPU")}</h3>
+    <ul className="stats-gpus m-0 flex list-none flex-col gap-2.5 p-0" role="list" aria-label={t("GPU")}>
+      {gpus.map((gpu, index) => {
+        const name = gpus.some((other, otherIndex) => otherIndex !== index && other.name === gpu.name)
+          ? t("{name} ({number})", { name: gpu.name, number: index + 1 })
+          : gpu.name;
+        return <li key={index} className="flex min-w-0 flex-col gap-1.5">
+          <span className="wrap-anywhere text-text">{name}</span>
+          {gpu.percent !== null && <Meter
+            label={t("GPU usage")}
+            meterLabel={t("{metric} for {name}", { metric: t("GPU usage"), name })}
+            percent={gpu.percent}
+          />}
+          {gpu.vram && <Meter
+            label={t("VRAM")}
+            meterLabel={t("{metric} for {name}", { metric: t("VRAM"), name })}
+            percent={100 * (gpu.vram.used / gpu.vram.total)}
+            caption={formatCapacity(gpu.vram.used, gpu.vram.total)}
+          />}
+        </li>;
+      })}
+    </ul>
+  </div>;
 }
 
 function DiskRow({ disk }: { disk: SystemDisk }) {
@@ -85,6 +122,7 @@ export function MachineStats({ report }: { report: SystemReport }) {
         <dt>{t("Uptime")}</dt><dd>{formatUptime(report.uptime_s, t)}</dd>
       </dl>
       {report.disks.length > 0 && <ul className="stats-disks m-0 flex list-none flex-col gap-2 border-t border-border-hairline pt-2 p-0" aria-label={t("Disks")}>{report.disks.map((entry) => <DiskRow key={entry.path} disk={entry} />)}</ul>}
+      <GpuReadings gpus={report.gpus} />
     </UiFramePanel>
   </UiFrame>;
 }
@@ -118,7 +156,7 @@ export function PcLoadStatus({ machine, active = true }: { machine: Machine | nu
   const triggerRef = useRef<HTMLButtonElement>(null);
   const enabled = active && machine !== null && machineOnline(machine) && machine.kind !== "hc";
   const retryKey = machine ? `${machine.state}:${machine.source_boot_id ?? ""}:${machine.herdr?.version ?? ""}` : "";
-  const { report, unavailable } = useSystemStats(machine?.id ?? "local", enabled, retryKey);
+  const { report, unavailable } = useSystemStats(machine?.id ?? "local", enabled, retryKey, open);
   const line = enabled && !unavailable && report !== null ? formatPcLoad(t, report) : null;
   const shown = line !== null && machine !== null && report !== null;
 
@@ -159,6 +197,7 @@ export function PcLoadStatus({ machine, active = true }: { machine: Machine | nu
         collisionPadding={POPOVER_MARGIN}
         role="region"
         aria-label={machine.name}
+        tabIndex={0}
         initialFocus={false}
         finalFocus={false}
         positionerClassName="z-[var(--z-popover)]"
