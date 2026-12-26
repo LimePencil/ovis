@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
-import { formatCapacity, GpuReadings } from "./MachineStats.tsx";
+import { formatCapacity, formatCpuCapacity, GpuReadings } from "./MachineStats.tsx";
 import { PcSourceMenu } from "./PcSourceMenu.tsx";
 import type { Machine } from "../../../../packages/protocol/machines.ts";
 import { useT } from "../lib/i18n.ts";
@@ -13,12 +13,7 @@ type Selection = { kind: "session" } | { kind: "override"; id: string } | null;
 function useLoadMetrics(report: SystemState["report"]) {
   const t = useT();
   const cpuPercent = report?.cpu_percent ?? null;
-  const cpuCapacity = report && (cpuPercent === null
-    ? t("{count} cores", { count: report.cpu_count })
-    : t("≈{used} / {total} cores", {
-        used: Number((report.cpu_count * cpuPercent / 100).toFixed(2)),
-        total: report.cpu_count,
-      }));
+  const cpuCapacity = report && formatCpuCapacity(t, report);
   const memory = report?.memory;
   const disk = report ? fullestDisk(report.disks) : null;
   return [
@@ -43,7 +38,7 @@ function LoadReadings({ stats, metrics }: { stats: SystemState; metrics: ReturnT
         </dd>
       </div>)}
     </dl>
-    <GpuReadings gpus={stats.report.gpus} />
+    <GpuReadings mobile gpus={stats.report.gpus} />
   </>;
 }
 
