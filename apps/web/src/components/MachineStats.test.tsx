@@ -201,6 +201,40 @@ describe("PC load details", () => {
     }
   });
 
+  it("shows PC load in a wide touch sidebar without opening a drawer and stops polling on collapse", async () => {
+    const machine = localPc();
+    const actions = new Proxy({}, { get: () => () => {} }) as AppActions;
+    const render = (onScreen: boolean) => page.render(<SettingsProvider>
+      <MachineSidebar machines={[machine]} selectedMachineId={machine.id} selectedPaneId={null}
+        drawerOpen={false} widePcLoad onScreen={onScreen} actions={actions}
+        onSelect={() => {}} onNew={() => {}} onUsageLogin={() => {}} />
+    </SettingsProvider>);
+    const api = mockSystem();
+    jest.useFakeTimers({ doNotFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+    try {
+      await render(true);
+      await api.settle();
+      expect(document.querySelectorAll(".mobile-load-trigger")).toHaveLength(1);
+      expect(api.calls()).toBe(1);
+
+      await act(async () => { jest.advanceTimersByTime(5000); });
+      await api.settle();
+      expect(api.calls()).toBe(2);
+
+      await render(false);
+      expect(document.querySelector(".mobile-load-trigger")).toBeNull();
+      await act(async () => { jest.advanceTimersByTime(5000); });
+      expect(api.calls()).toBe(2);
+
+      await render(true);
+      await api.settle();
+      expect(api.calls()).toBe(3);
+    } finally {
+      jest.useRealTimers();
+      api.restore();
+    }
+  });
+
   it("inspects only the chosen PC and resets inspection on dismissal, drawer close, disconnect or session switch", async () => {
     Object.defineProperty(page.window, "matchMedia", {
       configurable: true,

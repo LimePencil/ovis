@@ -99,6 +99,7 @@ export async function openAddPc(exit: "app" | "shell"): Promise<void> {
 }
 
 interface Props { machines: Machine[]; footerStart?: ReactNode; allMachines?: Machine[]; selectedMachineId: string; selectedPaneId: string | null; activity?: SidebarActivity; actions: AppActions; watching?: boolean | undefined; appLayout?: (machineId: string) => LayoutOffer; drawerOpen?: boolean; /** folded away or behind the phone's closed drawer it is still in the document */ onScreen?: boolean; filterRequest?: number; onSelect(machineId: string, paneId: string | null, focusInput?: boolean): void; onNew(machineId: string): void; onUsageLogin(paneId: string): void;
+  widePcLoad?: boolean;
   /** the roster's reads failed on a relay carrier that stayed down (useRosterError): told beside this PC's own row */
   carrierLost?: { at: number; retry(): void } | null;
   /** closes the phone's drawer, whose step off the history a page left from it waits for (sheetHistory.ts leavePageFromSheet) */
@@ -368,7 +369,7 @@ export function MachineSidebar(props: Props) {
   // alone at full height; null while it is off
   const lists = shownSidebarLists(settings);
   const onScreen = props.onScreen !== false;
-  const loadMachines = drawerWidth && pcLoadOn(settings, listedPcs)
+  const loadMachines = (drawerWidth || props.widePcLoad) && pcLoadOn(settings, listedPcs)
     ? listedPcs.filter((machine) => machine.kind !== "hc" && (machine.id === props.selectedMachineId || !hiddenIds.includes(machine.id)))
     : [];
   const loadTails = nameTails(loadMachines.map((machine) => ({ key: machine.id, name: machine.name, serverId: machine.relay?.server_id ?? machine.server_id })));
@@ -472,7 +473,7 @@ export function MachineSidebar(props: Props) {
       <div className="sidebar-footer-row">
         <button className="btn btn-ghost sidebar-footer-action sidebar-footer-settings" aria-label={t("Settings")} title={t("Settings (⌘⇧,)")} onClick={() => { tally(() => props.actions.counted?.("settings", "button")); props.actions.openSettings(); }}><Settings aria-hidden="true" /></button>
         <UsageMeters watching={props.watching} onLocalLogin={props.watching ? undefined : props.onUsageLogin} />
-        {sessionLoadPc && <MobilePcLoad key={JSON.stringify([sessionLoadPc.machine.id, sessionLoadPc.machine.source_boot_id])} machine={sessionLoadPc.machine} name={sessionLoadPc.name} options={loadPcs} active={drawerOpen && onScreen} />}
+        {sessionLoadPc && <MobilePcLoad key={JSON.stringify([sessionLoadPc.machine.id, sessionLoadPc.machine.source_boot_id])} machine={sessionLoadPc.machine} name={sessionLoadPc.name} options={loadPcs} active={onScreen && (!drawerWidth || drawerOpen)} />}
       </div>
     </footer>
   </div></SidebarFilterProvider></SidebarActivityProvider></SidebarPullRequestsContext.Provider></OnScreenContext.Provider>;
