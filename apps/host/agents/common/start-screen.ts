@@ -1,5 +1,6 @@
 import { screenFromAnsi, type ScreenCell } from "../../../../packages/protocol/input-row.ts";
 import type { ConversationMetadata, ConversationResponse } from "../../../../packages/protocol/protocol.ts";
+import { CODEX_SHORTCUTS } from "./codex-shortcuts.ts";
 
 /**
  * Models stated by the agent's own layout before its transcript exists.
@@ -55,10 +56,37 @@ function codexFooterSetting(found: RegExpExecArray): Screen {
 /** The active terminal's footer can outlive its banner. Validate it at the composer. */
 export function codexLiveFooter(screen: string): Screen {
   const lines = screen.trimEnd().split("\n");
-  const hinted = CODEX_HINT_ROW.test(lines.at(-1) ?? "");
-  const footer = lines.length - (hinted ? 2 : 1);
-  const found = CODEX_MODEL_FOOTER.exec(lines[footer] ?? "");
+  const hint = lines.at(-1) ?? "";
+  const plainHint = CODEX_HINT_ROW.test(hint);
+  const hinted = plainHint || (hint.startsWith("  ") && CODEX_SHORTCUTS.test(hint.slice(2)));
+  const last = lines.length - (hinted ? 2 : 1);
+  const indented = /^ {2}\S/u;
+  if (!indented.test(lines[last] ?? "")) return NOTHING;
+  let footer = last;
+  while (indented.test(lines[footer - 1] ?? "")) {
+    const row = lines[footer]!;
+    if (!hinted || last - footer >= 3) return NOTHING;
+    if (/^ {2}(?:←|⚠|\?|Press |Select |esc |enter )/u.test(row)) return NOTHING;
+    footer--;
+  }
+  const status = lines.slice(footer, last + 1).join("\n")
+    .replace(/\n  /gu, "\n")
+    .replace(/GPT-\n(?=\d)/gu, "GPT-")
+    .replace(/(\s[Ff]ast)(?: ·?)?…$/u, "$1");
+  const joined = status.replaceAll("\n", " ");
+  const found = CODEX_MODEL_FOOTER.exec(joined);
   if (!found) return NOTHING;
+  const first = CODEX_MODEL_FOOTER.exec(lines[footer]!);
+  if (first?.[0] !== found[0]) {
+    if (!first && !found[1]!.startsWith("GPT-")) return NOTHING;
+    if (found.index && !/^  (?:Context (?:100|\d{1,2})% (?:used|left)|~)$/u.test(joined.slice(0, found.index))) return NOTHING;
+  }
+  const end = found.index + found[0].length;
+  if (CODEX_MODEL_FOOTER.test(" · " + joined.slice(end))) return NOTHING;
+  const laterRows = status.slice(end - 1).replace(/…$/u, "").split("\n");
+  for (let i = 1; i < laterRows.length; i++) {
+    if (CODEX_MODEL_FOOTER.test("  " + laterRows.slice(i).join(" "))) return NOTHING;
+  }
   let prompt = footer - 1;
   while (prompt >= 0 && !lines[prompt]!.trim()) prompt--;
   const rule = /^─{10,}$/u;
@@ -70,7 +98,7 @@ export function codexLiveFooter(screen: string): Screen {
   const input = lines[prompt] ?? "";
   if (!/^[›»](?:\s|$)/u.test(input)) return NOTHING;
   if (boxed && lines[prompt - 1]?.trimEnd() !== lines[edge]!.trimEnd()) return NOTHING;
-  if (!hinted && !boxed && !/^[›»] (?:Ask Codex to do anything|Ask a follow-up question)$/u.test(input)) return NOTHING;
+  if ((!plainHint || footer !== last) && !boxed && !/^[›»] (?:Ask Codex to do anything|Ask a follow-up question)$/u.test(input)) return NOTHING;
   return codexFooterSetting(found);
 }
 
