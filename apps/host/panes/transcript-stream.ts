@@ -705,7 +705,6 @@ function keepClaudeSetting(settings: ClaudeSettings, entry: unknown, start: numb
   };
   if (set.model !== undefined) keep("model", JSON.stringify({
     type: "assistant",
-    ...("fast" in set ? {} : { isSidechain: true }),
     message: { model: set.model, usage: { speed: set.fast === undefined ? undefined : set.fast ? "fast" : "standard" } },
   }));
   if (set.effort !== undefined) keep("effort", JSON.stringify({ type: "assistant", effort: set.effort }));

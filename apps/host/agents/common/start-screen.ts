@@ -41,7 +41,7 @@ const CODEX_PROMPT = /^\s*[›»](?:\s|$)/u;
 const CODEX_BANNER = /^[\s\u2502|]*>_ OpenAI Codex \(v\d[^)]*\)[\s\u2502|]*$/u;
 
 const CODEX_MODEL_NAME = "(GPT-\\d+(?:\\.\\d+)? [\\w.-]+|[^\\s·]+)";
-const CODEX_MODEL_FOOTER = new RegExp(`(?:^ {2}| · (?=GPT-))${CODEX_MODEL_NAME} (${EFFORT}|ultra|default)(?: (\\w+))?(?: · |\\s*$)`, "u");
+const CODEX_MODEL_FOOTER = new RegExp(`(?:^ {2}(?!~?/)| · (?=GPT-))${CODEX_MODEL_NAME} (${EFFORT}|ultra|default)(?: (\\w+))?(?: · |\\s*$)`, "u");
 const CODEX_HINT_ROW = /^ {2}(?:← for agents(?: · \? for shortcuts)?|\? for shortcuts|esc to interrupt)(?: · \S+ for side)?(?:\s+⚠ .*|\s*)$/u;
 
 function codexFooterSetting(found: RegExpExecArray): Screen {
@@ -65,7 +65,8 @@ export function codexLiveFooter(screen: string): Screen {
   const boxed = rule.test(lines[prompt]?.trimEnd() ?? "");
   const edge = prompt;
   if (boxed) prompt--;
-  while (prompt >= 0 && /^ {2}\S/u.test(lines[prompt]!)) prompt--;
+  const continuation = boxed ? /^(?: {2}|\s*$)/u : /^ {2}\S/u;
+  while (prompt >= 0 && continuation.test(lines[prompt]!)) prompt--;
   const input = lines[prompt] ?? "";
   if (!/^[›»](?:\s|$)/u.test(input)) return NOTHING;
   if (boxed && lines[prompt - 1]?.trimEnd() !== lines[edge]!.trimEnd()) return NOTHING;

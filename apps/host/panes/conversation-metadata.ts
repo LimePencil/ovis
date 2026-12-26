@@ -51,7 +51,6 @@ const CLAUDE_MODEL_EFFORT = new RegExp(` with \`${CLAUDE_EFFORT}\` effort$`, "u"
  */
 function claudeCommandSetting(entry: RecordValue): { model?: string; effort?: string | null } {
   const none = {};
-  if (entry.isSidechain === true) return none;
   const local = entry.type === "system" && entry.subtype === "local_command";
   const answer = entry.type === "user" && entry.isMeta !== true && !("origin" in entry) && !("permissionMode" in entry);
   if (!local && !answer) return none;
@@ -72,21 +71,20 @@ function claudeCommandSetting(entry: RecordValue): { model?: string; effort?: st
 }
 
 /**
- * The model and effort one Claude record sets, as parseConversationMetadata reads it: an answer names
+ * The model and effort a Claude record sets for the main session. An answer names
  * what it ran at (any answer names its model; one that records an effort names that too, even an
  * empty one), and a /model or /effort answer what it set (claudeCommandSetting).
  */
 export function claudeSetting(value: unknown): { model?: string; effort?: string | null; fast?: boolean | undefined } {
   const entry = record(value);
+  if (entry.isSidechain === true) return {};
   const set: ReturnType<typeof claudeSetting> = {};
   const message = record(entry.message);
   const model = entry.type === "assistant" ? label(message.model) : null;
   if (model) {
     set.model = model;
-    if (entry.isSidechain !== true) {
-      const speed = record(message.usage).speed;
-      set.fast = speed === "fast" ? true : speed === "standard" ? false : undefined;
-    }
+    const speed = record(message.usage).speed;
+    set.fast = speed === "fast" ? true : speed === "standard" ? false : undefined;
   }
   if (entry.type === "assistant" && "effort" in entry) set.effort = label(entry.effort);
   const command = claudeCommandSetting(entry);
