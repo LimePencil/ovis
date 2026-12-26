@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { agyInterruptedAtRest, agyStatusRowAtRest, agyStartScreenCleared, agyStartScreenUnused, codexStartScreenUnused, codexUsageNotice, opencodeStartScreenUnused, promptBoxEmpty, promptBoxHintOnly, readsStartScreen, startScreenMetadata } from "./start-screen.ts";
+import { agyInterruptedAtRest, agyStatusRowAtRest, agyStartScreenCleared, agyStartScreenUnused, codexLiveFooter, codexStartScreenUnused, codexUsageNotice, opencodeStartScreenUnused, promptBoxEmpty, promptBoxHintOnly, readsStartScreen, startScreenMetadata } from "./start-screen.ts";
 import { isCustomAgyStatusRow } from "../../dialogs/agy.ts";
 
 const AGY = [
@@ -68,8 +68,8 @@ describe("startScreenMetadata", () => {
   });
 
   it("reads Codex's model and effort from the line under its composer", () => {
-    expect(startScreenMetadata("codex-transcript", CODEX)).toEqual({ model: "gpt-6-luna", reasoning_effort: "medium" });
-    expect(startScreenMetadata("codex-transcript", CODEX.replace("GPT-6-Luna medium fast", "GPT-5.6 xhigh"))).toEqual({ model: "gpt-5.6", reasoning_effort: "xhigh" });
+    expect(startScreenMetadata("codex-transcript", CODEX)).toEqual({ model: "gpt-6-luna", reasoning_effort: "medium", fast_mode: true });
+    expect(startScreenMetadata("codex-transcript", CODEX.replace("GPT-6-Luna medium fast", "GPT-5.6 xhigh"))).toEqual({ model: "gpt-5.6", reasoning_effort: "xhigh", fast_mode: false });
   });
 
   it("reads the model a custom provider names in Codex's footer, as written (#3263)", () => {
@@ -80,7 +80,7 @@ describe("startScreenMetadata", () => {
       ["qwen3-coder:30b xhigh", "qwen3-coder:30b", "xhigh"],
     ] as const) {
       const screen = CODEX.replace("GPT-6-Luna medium fast", footer);
-      expect(startScreenMetadata("codex-transcript", screen)).toEqual({ model, reasoning_effort: effort });
+      expect(startScreenMetadata("codex-transcript", screen)).toEqual({ model, reasoning_effort: effort, fast_mode: footer.endsWith("fast") });
       expect(codexStartScreenUnused(screen)).toBeTrue();
     }
     expect(startScreenMetadata("codex-transcript", CODEX.replace("GPT-6-Luna medium fast", "DeepSeek4.1flash(OpenCode)"))).toEqual({ model: null, reasoning_effort: null });
@@ -88,9 +88,37 @@ describe("startScreenMetadata", () => {
     expect(codexStartScreenUnused(CODEX.replace("GPT-6-Luna medium fast", "DeepSeek4.1flash(OpenCode) low").replace("  \u2190 for agents \u00b7 ? for shortcuts", ""))).toBeFalse();
   });
 
+  it("reads a standalone or reordered model-with-reasoning item from Codex 0.180", () => {
+    for (const [row, model] of [
+      ["GPT-6.3 Astra high fast", "gpt-6.3-astra"],
+      ["~ · GPT-6 Sol high fast · Context 100% left", "gpt-6-sol"],
+    ] as const) {
+      const screen = CODEX.replace("GPT-6-Luna medium fast · /tmp/test-project", row);
+      expect(startScreenMetadata("codex-transcript", screen)).toEqual({ model, reasoning_effort: "high", fast_mode: true });
+      expect(codexLiveFooter(screen).fast_mode).toBe(true);
+      expect(codexLiveFooter(screen.replace(" high fast", " high")).fast_mode).toBe(false);
+    }
+  });
+
+  it("reads the live Fast footer after the Codex banner has scrolled away", () => {
+    const fast = [
+      "• The quoted footer was:",
+      "  GPT-6.1 Terra high Fast · folder",
+      "",
+      "› Ask Codex to do anything",
+      "",
+      "  GPT-6.3 Astra high Fast · main · Context 95% left",
+      "  ← for agents · ? for shortcuts",
+    ].join("\n");
+    expect(codexLiveFooter(fast)).toEqual({ model: "gpt-6.3-astra", reasoning_effort: "high", fast_mode: true });
+    expect(codexLiveFooter(fast.replace("Astra high Fast", "Astra high")).fast_mode).toBe(false);
+    expect(codexLiveFooter(fast.split("\n").slice(0, 4).join("\n")).fast_mode).toBeUndefined();
+    expect(codexLiveFooter(fast.replace("← for agents · ? for shortcuts", "enter choose · esc back")).fast_mode).toBeUndefined();
+  });
+
   it("reads Codex's start screen at Ultra reasoning effort, where the composer's mark is » (Codex 0.164 on)", () => {
     const ultra = CODEX.replace("› Ask Codex to do anything", "» Ask Codex to do anything").replace("GPT-6-Luna medium fast", "GPT-6-Sol ultra");
-    expect(startScreenMetadata("codex-transcript", ultra)).toEqual({ model: "gpt-6-sol", reasoning_effort: "ultra" });
+    expect(startScreenMetadata("codex-transcript", ultra)).toEqual({ model: "gpt-6-sol", reasoning_effort: "ultra", fast_mode: false });
     expect(codexStartScreenUnused(ultra)).toBeTrue();
     expect(codexStartScreenUnused(ultra.replace("» Ask Codex to do anything", "» fix the\n  build"))).toBeTrue();
     expect(codexStartScreenUnused(ultra.replace("» Ask", "› hello\n\n• Hi! What should we work on?\n\n» Ask"))).toBeFalse();
@@ -104,9 +132,9 @@ describe("startScreenMetadata", () => {
   it("takes the model only from the live footer, never from a quoted picker, a draft or a popup", () => {
     const header = "  >_ OpenAI Codex (v0.162.1)";
     const quoted = CODEX.replace(header, `${header}\n• Run /model. You will see:\n  Select Model\n  1. gpt-evil (current)`);
-    expect(startScreenMetadata("codex-transcript", quoted)).toEqual({ model: "gpt-6-luna", reasoning_effort: "medium" });
+    expect(startScreenMetadata("codex-transcript", quoted)).toEqual({ model: "gpt-6-luna", reasoning_effort: "medium", fast_mode: true });
     const draft = CODEX.replace("› Ask Codex to do anything", "› note\n  Select Model\n  1. gpt-typed (current)");
-    expect(startScreenMetadata("codex-transcript", draft)).toEqual({ model: "gpt-6-luna", reasoning_effort: "medium" });
+    expect(startScreenMetadata("codex-transcript", draft)).toEqual({ model: "gpt-6-luna", reasoning_effort: "medium", fast_mode: true });
     const picker = [header, "  Select Model and Effort", "› 1. GPT-6.1-Sol (default) (current)", "  2. GPT-6-Astra", "  Press enter to select · esc to go back"].join("\n");
     expect(startScreenMetadata("codex-transcript", picker)).toEqual({ model: null, reasoning_effort: null });
     expect(startScreenMetadata("codex-transcript", `${header}\n  GPT-6-Sol high · /tmp/project`)).toEqual({ model: null, reasoning_effort: null });

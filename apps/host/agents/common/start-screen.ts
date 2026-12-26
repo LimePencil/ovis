@@ -6,7 +6,7 @@ import type { ConversationMetadata, ConversationResponse } from "../../../../pac
  * omp is deliberately excluded: its display names require a catalog lookup, and listing
  * that catalog can refresh the CLI's OAuth credentials.
  */
-type Screen = Pick<ConversationMetadata, "model" | "reasoning_effort">;
+type Screen = Pick<ConversationMetadata, "model" | "reasoning_effort" | "fast_mode">;
 const NOTHING: Screen = { model: null, reasoning_effort: null };
 
 /** Claude's model families and a version part, as its ids and display names write them (also conversation-metadata.ts) */
@@ -40,6 +40,39 @@ const CODEX_PROMPT = /^\s*[›»](?:\s|$)/u;
 /** The banner's own line, boxed or not, a session header's and a /status card's first: an answer that only mentions it is none. */
 const CODEX_BANNER = /^[\s\u2502|]*>_ OpenAI Codex \(v\d[^)]*\)[\s\u2502|]*$/u;
 
+const CODEX_MODEL_NAME = "(GPT-\\d+(?:\\.\\d+)? [\\w.-]+|[^\\s·]+)";
+const CODEX_MODEL_FOOTER = new RegExp(`(?:^ {2}| · (?=GPT-))${CODEX_MODEL_NAME} (${EFFORT}|ultra|default)(?: (\\w+))?(?: · |\\s*$)`, "u");
+const CODEX_HINT_ROW = /^ {2}(?:← for agents(?: · \? for shortcuts)?|\? for shortcuts|esc to interrupt)(?: · \S+ for side)?(?:\s+⚠ .*|\s*)$/u;
+
+function codexFooterSetting(found: RegExpExecArray): Screen {
+  const [, name, effort, mode] = found;
+  const model = name!.startsWith("GPT-") ? name!.toLowerCase().replace(" ", "-") : name!;
+  const result: Screen = { model, reasoning_effort: effort! };
+  if (mode === undefined || mode === "fast" || mode === "Fast") result.fast_mode = mode !== undefined;
+  return result;
+}
+
+/** The active terminal's footer can outlive its banner. Validate it at the composer. */
+export function codexLiveFooter(screen: string): Screen {
+  const lines = screen.trimEnd().split("\n");
+  const hinted = CODEX_HINT_ROW.test(lines.at(-1) ?? "");
+  const footer = lines.length - (hinted ? 2 : 1);
+  const found = CODEX_MODEL_FOOTER.exec(lines[footer] ?? "");
+  if (!found) return NOTHING;
+  let prompt = footer - 1;
+  while (prompt >= 0 && !lines[prompt]!.trim()) prompt--;
+  const rule = /^─{10,}$/u;
+  const boxed = rule.test(lines[prompt]?.trimEnd() ?? "");
+  const edge = prompt;
+  if (boxed) prompt--;
+  while (prompt >= 0 && /^ {2}\S/u.test(lines[prompt]!)) prompt--;
+  const input = lines[prompt] ?? "";
+  if (!/^[›»](?:\s|$)/u.test(input)) return NOTHING;
+  if (boxed && lines[prompt - 1]?.trimEnd() !== lines[edge]!.trimEnd()) return NOTHING;
+  if (!hinted && !boxed && !/^[›»] (?:Ask Codex to do anything|Ask a follow-up question)$/u.test(input)) return NOTHING;
+  return codexFooterSetting(found);
+}
+
 /** The lines under the last Codex session header down to its composer footer, the model and
  * effort that footer states, or null when the screen does not show both. */
 function codexLayout(lines: string[]): { header: number; visible: string[]; end: number; model: RegExpExecArray } | null {
@@ -47,12 +80,10 @@ function codexLayout(lines: string[]): { header: number; visible: string[]; end:
   while (header >= 0 && !CODEX_BANNER.test(lines[header]!)) header--;
   if (header < 0) return null;
   const visible = lines.slice(header + 1);
-  // one word: OpenAI's `GPT-6-Luna`, or the name a custom model provider gives it (`gpt-6.1-terra`, `DeepSeek4.1flash(OpenCode)`, #3263)
-  const footer = new RegExp(`^\\s*([^\\s·]+) (${EFFORT}|ultra)(?: \\w+)? · `, "u");
   let end = visible.length - 1;
   while (end >= 0 && visible[end]!.trim() === "") end--;
   if (end < 1 || !/^\s*[←?].*(?:for agents|shortcuts)/u.test(visible[end]!)) return null;
-  const model = footer.exec(visible[end - 1]!);
+  const model = CODEX_MODEL_FOOTER.exec(visible[end - 1]!);
   if (!model || !visible.slice(0, end - 1).some((line) => CODEX_PROMPT.test(line))) return null;
   return { header, visible, end, model };
 }
@@ -63,7 +94,7 @@ function codexLayout(lines: string[]): { header: number; visible: string[]; end:
 function codexScreen(lines: string[]): Screen {
   const found = codexLayout(lines)?.model;
   if (!found) return NOTHING;
-  return { model: /^GPT-/u.test(found[1]!) ? found[1]!.toLowerCase() : found[1]!, reasoning_effort: found[2]! };
+  return codexFooterSetting(found);
 }
 
 /** A cell Codex draws for something said or done: an answer or a tool call, a warning, an error. */

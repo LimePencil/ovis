@@ -2,6 +2,7 @@ import { isContextClear, piMessage } from "../agents/common/transcript-records.t
 import { piContextWindow } from "../agents/pi/pi-models.ts";
 import { localCommandStdout } from "../agents/claude/claude-transcript.ts";
 import { CLAUDE_FAMILY, VERSION } from "../agents/common/start-screen.ts";
+import { fastServiceTier, ompFast, ompTiers, type OmpTiers } from "../agents/common/fast-mode.ts";
 import type { ConversationMetadata, ConversationResponse } from "../../../packages/protocol/protocol.ts";
 
 type RecordValue = Record<string, unknown>;
@@ -75,21 +76,34 @@ function claudeCommandSetting(entry: RecordValue): { model?: string; effort?: st
  * what it ran at (any answer names its model; one that records an effort names that too, even an
  * empty one), and a /model or /effort answer what it set (claudeCommandSetting).
  */
-export function claudeSetting(value: unknown): { model?: string; effort?: string | null } {
+export function claudeSetting(value: unknown): { model?: string; effort?: string | null; fast?: boolean | undefined } {
   const entry = record(value);
-  const set: { model?: string; effort?: string | null } = {};
-  const model = entry.type === "assistant" ? label(record(entry.message).model) : null;
-  if (model) set.model = model;
+  const set: ReturnType<typeof claudeSetting> = {};
+  const message = record(entry.message);
+  const model = entry.type === "assistant" ? label(message.model) : null;
+  if (model) {
+    set.model = model;
+    if (entry.isSidechain !== true) {
+      const speed = record(message.usage).speed;
+      set.fast = speed === "fast" ? true : speed === "standard" ? false : undefined;
+    }
+  }
   if (entry.type === "assistant" && "effort" in entry) set.effort = label(entry.effort);
-  return { ...set, ...claudeCommandSetting(entry) };
+  const command = claudeCommandSetting(entry);
+  return { ...set, ...command, ...(command.model !== undefined && { fast: undefined }) };
 }
 
 /**
  * What an omp-shaped fold knows past the metadata it returns: the provider the last record named,
- * which an answer that names none still ran at (and which the pill no longer shows). A fold that
+ * which an answer that names none still ran at, and omp's tier settings for each provider family. A fold that
  * continues another one is handed the same object, so it reads its text as one fold would.
  */
-export interface MetadataFold { piProvider: string | null }
+export interface MetadataFold { piProvider: string | null; tiers?: OmpTiers | undefined }
+
+export function setFastMode(metadata: ConversationMetadata, fast: boolean | undefined): void {
+  if (fast === undefined) delete metadata.fast_mode;
+  else metadata.fast_mode = fast;
+}
 
 /** Codex turn_context is a snapshot; omp/omo setting changes are separate events. */
 export function parseConversationMetadata(text: string, source: ConversationResponse["source"], before?: ConversationMetadata, piAgentDir?: string | null, fold?: MetadataFold): ConversationMetadata {
@@ -98,7 +112,8 @@ export function parseConversationMetadata(text: string, source: ConversationResp
   if (source === "agy-transcript") return metadata;
   // pi states the provider on the same records that state usage, so the window is asked for
   // from what this line says rather than remembered across sources
-  let piProvider: string | null = fold?.piProvider ?? null;
+  let piProvider = fold?.piProvider ?? metadata.provider ?? null;
+  let tiers = fold?.tiers;
   // the catalogs cannot change within one fold, so each model is looked up (and its files
   // stat'ed) once, not once per answer
   const piWindows = new Map<string, number | null>();
@@ -111,7 +126,16 @@ export function parseConversationMetadata(text: string, source: ConversationResp
   for (const line of text.split("\n")) {
     let entry: RecordValue;
     try { entry = record(JSON.parse(line)); } catch { continue; }
-    if (isContextClear(entry, source)) { metadata.model = null; metadata.reasoning_effort = null; piProvider = null; delete metadata.context; delete metadata.provider; continue; }
+    if (isContextClear(entry, source)) {
+      metadata.model = null;
+      metadata.reasoning_effort = null;
+      piProvider = null;
+      tiers = undefined;
+      delete metadata.context;
+      delete metadata.provider;
+      delete metadata.fast_mode;
+      continue;
+    }
     if (source === "grok-transcript") {
       const update = record(record(entry.params).update);
       if (entry.method === "session/update" && update.sessionUpdate === "user_message_chunk") {
@@ -134,7 +158,14 @@ export function parseConversationMetadata(text: string, source: ConversationResp
         : "reasoning_effort" in payload ? payload.reasoning_effort : settings.reasoning_effort;
       if (model) metadata.model = model;
       if (model || effort !== undefined) metadata.reasoning_effort = label(effort);
+      const tier = "service_tier" in payload ? payload.service_tier : settings.service_tier;
+      if (entry.type === "turn_context" || tier !== undefined) setFastMode(metadata, fastServiceTier(tier));
     } else if (source === "omp-transcript" || source === "omo-transcript" || source === "pi-transcript") {
+      if (source === "omp-transcript" && entry.type === "service_tier_change") {
+        tiers = ompTiers(entry.serviceTier);
+        setFastMode(metadata, ompFast(tiers, piProvider, metadata.model));
+        continue;
+      }
       if (entry.type === "model_change") {
         // pi and omo name `provider` and `modelId`; omp names one `model`, "provider/id", where
         // the id is what its answers name as their model
@@ -143,6 +174,7 @@ export function parseConversationMetadata(text: string, source: ConversationResp
         metadata.model = label(entry.modelId) ?? (slash > 0 ? named!.slice(slash + 1) : named);
         piProvider = label(entry.provider) ?? (slash > 0 ? named!.slice(0, slash) : null);
         if (piProvider === null) delete metadata.provider; else metadata.provider = piProvider;
+        setFastMode(metadata, ompFast(tiers, piProvider, metadata.model));
       }
       if (entry.type === "thinking_level_change") metadata.reasoning_effort = label(entry.thinkingLevel);
       const message = piMessage(entry) ?? {};
@@ -153,6 +185,8 @@ export function parseConversationMetadata(text: string, source: ConversationResp
       }
       if (entry.type === "message" && message.role === "assistant") {
         const usage = record(message.usage);
+        const tier = "serviceTier" in message ? message.serviceTier : usage.serviceTier;
+        setFastMode(metadata, tier == null ? ompFast(tiers, piProvider, metadata.model) : fastServiceTier(tier));
         if (source !== "pi-transcript") {
           metadata.context = contextOf(count(usage.input) + count(usage.cacheRead) + count(usage.cacheWrite), metadata.model, null, metadata.context);
           continue;
@@ -169,6 +203,7 @@ export function parseConversationMetadata(text: string, source: ConversationResp
       const set = claudeSetting(entry);
       if (set.model !== undefined) metadata.model = set.model;
       if (set.effort !== undefined) metadata.reasoning_effort = set.effort;
+      if ("fast" in set) setFastMode(metadata, set.fast);
       // a prompt carries the mode it was sent under, and a switch is recorded as its own entry; a subagent has its own
       const mode = entry.isSidechain !== true && (entry.type === "user" || entry.type === "permission-mode") ? label(entry.permissionMode) : null;
       if (mode) metadata.permission_mode = mode;
@@ -178,6 +213,9 @@ export function parseConversationMetadata(text: string, source: ConversationResp
       }
     }
   }
-  if (fold) fold.piProvider = piProvider;
+  if (fold) {
+    fold.piProvider = piProvider;
+    fold.tiers = tiers;
+  }
   return metadata;
 }
