@@ -22,7 +22,7 @@ import { agentTabMenuItems, agentTabMoveItems } from "./agentTabMenu.ts";
 import { RowMenu, type RowMenuItem } from "./RowMenu.tsx";
 import { WorktreeDialog, type WorktreeDialogMode } from "./WorktreeDialog.tsx";
 import { focusWorkspaceListToggle } from "../lib/focus.ts";
-import { folderName, isHomeTitle, unsaidLine } from "../lib/paneName.ts";
+import { folderName, isHomeTitle, stripPaneChrome, unsaidLine } from "../lib/paneName.ts";
 import { useT } from "../lib/i18n.ts";
 import { userErrorMessage } from "../lib/userError.ts";
 import { RosterPane, RosterPanes, useRosterStore } from "../lib/rosterStore.ts";
@@ -44,7 +44,7 @@ import { worktreeLabel } from "../lib/worktreeName.ts";
 import { lastViewedPane, rememberViewedPane } from "../lib/lastViewedPane.ts";
 import { agentTabName, paneMark, sidebarAgents, workspaceAgentLabels, type SidebarAgent } from "../lib/sidebarAgents.ts";
 import { shownTabLabels, subscribeTabLabels } from "../lib/tabLabels.ts";
-import { customTabLabel, hasAgentConversationTitle, learnedAgentTitle } from "../lib/tabName.ts";
+import { customTabLabel, sidebarAgentTitle } from "../lib/tabName.ts";
 import { PANE_DRAG_TYPE, paneDragData } from "../lib/split.ts";
 import { paneDrag } from "../lib/paneDrag.ts";
 import { publishWorkspaceRows, workspaceRows } from "../lib/adjacentTarget.ts";
@@ -749,10 +749,9 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
     const singlePaneTab = (paneCountByTab.get(pane.tab_id) ?? 1) === 1;
     const ownTitle = pane.label?.trim() || agent?.title?.trim() || pane.title?.trim() || displayPaneTitle(pane);
     const hasLabel = Boolean(pane.label?.trim());
-    const learnedTitle = isAgent && !hasLabel && autoTabNames ? learnedAgentTitle(pane, ownTitle, machineId, firstLines, entry.canonicalAgent) : null;
-    const hasOwnTitle = hasLabel || (isAgent && hasAgentConversationTitle(pane, ownTitle, machineId, entry.canonicalAgent));
-    const tabDrivenTitle = isAgent && !hasLabel && distinctCustomTab !== null && (singlePaneTab || (!hasOwnTitle && learnedTitle === null)) ? distinctCustomTab : null;
-    const title = tabDrivenTitle ?? learnedTitle ?? ownTitle;
+    const resolved = isAgent ? sidebarAgentTitle(pane, agent?.title, machineId, autoTabNames ? firstLines : null, entry.canonicalAgent) : null;
+    const tabDrivenTitle = isAgent && !hasLabel && (singlePaneTab || !resolved) ? distinctCustomTab : null;
+    const title = tabDrivenTitle ?? resolved?.title ?? ownTitle;
     const tabName = agentTabName(entry.tab, workspaceTabs, t);
     const name = agent?.name?.trim() || null;
     const place = [...new Set([name, tabName])].filter((part): part is string => part !== null && part !== title).join(" · ") || null;
@@ -919,11 +918,14 @@ export const Sidebar = memo(function Sidebar({ snapshot: rawSnapshot, online, se
           const activeCustomTab = activeTab ? customTabLabel(activeTab, activeTabPlace) : null;
           const activeSinglePaneTab = (paneCountByTab.get(pane.tab_id) ?? 1) === 1;
           const tabPaneOverride = paneEntry && !pane.label?.trim() && activeSinglePaneTab && activeCustomTab !== null && activeCustomTab !== workspace.label ? activeCustomTab : null;
-          const learnedPaneTitle = paneEntry && autoTabNames
-            ? learnedAgentTitle(pane, pane.title?.trim() || paneTitle(pane), machineId, firstLines, paneEntry.canonicalAgent)
+          const isCodex = paneEntry?.canonicalAgent === "codex";
+          const activeAgent = isCodex && paneEntry.agent ? store.agent(machineId, paneEntry.agent) : null;
+          const resolved = paneEntry && autoTabNames && !pane.label?.trim()
+            ? sidebarAgentTitle(pane, activeAgent?.title, machineId, firstLines, paneEntry.canonicalAgent)
             : null;
-          const syncedPaneTitle = tabPaneOverride ?? learnedPaneTitle;
-          const shownPaneTitle = syncedPaneTitle ?? rawPaneTitle;
+          const syncedPaneTitle = tabPaneOverride ?? (resolved?.learned ? resolved.title : null);
+          const ownPaneTitle = resolved && isCodex ? stripPaneChrome(resolved.title, "codex") : rawPaneTitle;
+          const shownPaneTitle = syncedPaneTitle ?? ownPaneTitle;
           const saysPane = syncedPaneTitle !== null || (shownPaneTitle !== pane.pane_id && (Boolean(pane.label?.trim()) || !isHomeTitle(shownPaneTitle)));
           const place = twoLine ? unsaidLine(rowTitle, [saysPane ? shownPaneTitle : null, secondaryBranch, pane.cwd ? folderName(pane.cwd) : null]) : null;
           return <div

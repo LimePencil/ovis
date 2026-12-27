@@ -12,6 +12,9 @@ export function folderName(path: string): string {
   return /^[A-Za-z]:$/.test(last) ? `${last}${path[2] ?? "\\"}` : last;
 }
 
+/** Codex's thread-id title item as 0.163.0 shows it: the whole id, or its first 29 characters and "...". */
+export const CODEX_TITLE_ID = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-(?:[0-9a-f]{12}|[0-9a-f]{5}\.\.\.))$/i;
+
 /**
  * Codex titles its terminal "<thread> | <project folder>" (0.162: "Respond to greeting |
  * worktree-rapid-valley..."). The row already says where under the title, in full, so the title

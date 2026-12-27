@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
-import { autoTabLabel, customTabLabel, learnedAgentTitle, tabLabel } from "./tabName.ts";
+import { autoTabLabel, customTabLabel, sidebarAgentTitle, tabLabel } from "./tabName.ts";
 
 const t = (key: string, vars?: Record<string, string | number>): string => key.replace("{n}", String(vars?.["n"]));
 
@@ -69,9 +69,116 @@ describe("tab names", () => {
       expect(autoTabLabel(tab, [pane({ terminal_title_stripped: "Investigate the flaky retry test in CI | app" })], "local", {})).toBe("Investigate the flaky\u2026");
       expect(autoTabLabel(tab, [pane({ terminal_title_stripped: "Codex login failure | app" })], "local", labels)).toBe("Codex login failure");
       expect(autoTabLabel(tab, [pane({ agent: "omp", title: "\u03c0 \u280b Review parser" })], "local", labels)).toBe("Review parser");
-      expect(autoTabLabel(tab, [pane({ terminal_title_stripped: "@/Users/me/Library/Mobile Documents/.ovis/paste-20261104-101500-0a1b2c3d.png Fix footer | app" })], "local", labels)).toBe("Fix footer");
       expect(autoTabLabel(tab, [pane({ terminal_title_stripped: "Code | app" })], "local", labels)).toBe("Code");
       expect(autoTabLabel(tab, [pane({ label: "/api" })], "local", labels)).toBe("/api");
+    });
+
+    it.each([
+      ["Fix footer", "Fix footer"],
+      ["Investigate the flaky retry test in CI", "Investigate the flaky\u2026"],
+    ] as const)("removes the upload from the full sidebar title and short tab name for %s", (title, short) => {
+      const upload = "@/Users/me/Library/Mobile Documents/.ovis/paste-20261104-101500-0a1b2c3d.png";
+      const thread = pane({ title: "codex", terminal_title_stripped: `${upload} ${title} | app` });
+      expect({
+        sidebar: sidebarAgentTitle(thread, "codex", "local", labels)?.title,
+        tab: autoTabLabel(tab, [thread], "local", labels),
+      }).toEqual({ sidebar: `${title} | app`, tab: short });
+    });
+
+    it.each([
+      ["app-review | app", "app-review"],
+      ["\u280b app-review | app", "app-review"],
+      ["| app-review | app", "app-review"],
+      ["| Review the parser", "Review the parser"],
+      ["/ app-review | app", "app-review"],
+      ["Compare a | b | app | 01234567-abcd-7012-9876-abcde...", "Compare a | b"],
+      ["01234567-abcd-7012-9876-abcdef123456 | app-review | app", "app-review"],
+      ["Fix 01234567-abcd-7012-9876-abcde... | app", "Fix 01234567-abcd-7012-9\u2026"],
+      ["app-review", "app-review"],
+      ["\u280b app-review", "app-review"],
+      ["app-v2", "app-v2"],
+      ["payments | app", "payments"],
+    ] as const)("keeps the Codex title %s over the first message in the sidebar and tab", (title, expected) => {
+      const thread = pane({ title, terminal_title: title, terminal_title_stripped: title });
+      expect({
+        sidebarFallback: sidebarAgentTitle(thread, title, "local", labels)?.learned,
+        tab: autoTabLabel(tab, [thread], "local", labels),
+      }).toEqual({ sidebarFallback: false, tab: expected });
+    });
+
+    it.each([
+      [" | api-server", null, null],
+      ["| api-server", "/work/app", null],
+      ["\u280b | api-server", "/work/app", null],
+      ["api-server", "/work/api-server/packages/web", null],
+      ["\u280b api-server", null, null],
+      ["\u280b api-server", "/work/app", "C:\\work\\api-server\\packages\\web"],
+      ["\u280b 01234567-abcd-7012-9876-abcdef123456 | app", "/work/app", null],
+      ["01234567-abcd-7012-9876-abcde... | app", "/work/app", null],
+      ["api-server | 01234567-abcd-7012-9876-abcde...", "/work/api-server/packages/web", null],
+      [" | api-server | 01234567-abcd-7012-9876-abcdef123456", "/work/api-server/packages/web", null],
+      ["01234567-abcd-7012-9876-abcdef123456 | api-server", "/work/api-server/packages/web", null],
+      ["/ /work/api-server", "/work/app", null],
+      ["01234567-ABCD-7012-9876-ABCDEF123456", "/work/app", null],
+      ["\u280b 01234567-ABCD-7012-9876-ABCDE...", "/work/app", null],
+      ["codex-wrapper", "/work/app", null],
+      ["npm-run", "/work/app", null],
+    ] as const)("keeps the first message for a Codex project, thread ID or command %s", (title, cwd, foreground_cwd) => {
+      const thread = pane({ title, terminal_title: title, cwd, foreground_cwd });
+      expect(autoTabLabel(tab, [thread], "local", labels)).toBe("Fix the login redirect\u2026");
+    });
+
+    it("prefers the Codex thread to a launcher but keeps a separate pane name", () => {
+      const terminal_title = "app-review | app";
+      expect(autoTabLabel(tab, [pane({ title: "codex-wrapper", terminal_title })], "local", labels)).toBe("app-review");
+      expect(autoTabLabel(tab, [pane({ title: "Review billing", terminal_title })], "local", labels)).toBe("Review billing");
+    });
+
+    it.each([
+      "[ ! ] Action Required | app",
+      "[ . ] Action Required | app",
+      "\u280b [ ! ] Action Required | app",
+      "01234567-abcd-7012-9876-abcdef123456 | [ ! ] Action Required | app",
+      "\u280b",
+      "codex",
+      " | app",
+      "app",
+      "01234567-abcd-7012-9876-abcdef123456 | app",
+      "@/Users/me/.ovis/paste-20261104-101500-0a1b2c3d.png | app",
+    ])("keeps the Codex conversation while the terminal shows %s", (terminal_title) => {
+      const title = "Review billing | app";
+      const thread = pane({ title, terminal_title });
+      expect({
+        sidebar: sidebarAgentTitle(thread, title, "local", labels)?.title,
+        agent: sidebarAgentTitle({ ...thread, title: terminal_title }, title, "local", labels)?.title,
+        tab: autoTabLabel(tab, [thread], "local", labels),
+      }).toEqual({ sidebar: title, agent: title, tab: "Review billing" });
+    });
+
+    it("ignores both blinking Codex statuses when the reported and terminal titles differ", () => {
+      const title = "[ ! ] Action Required | app";
+      const thread = pane({ title, terminal_title: "[ . ] Action Required | app" });
+      expect(sidebarAgentTitle(thread, title, "local", labels)).toEqual({ title: "Fix the login redirect\u2026", learned: true });
+      expect(autoTabLabel(tab, [thread], "local", labels)).toBe("Fix the login redirect\u2026");
+      const named = { ...thread, title: "Review billing | app" };
+      expect(sidebarAgentTitle(named, title, "local", labels)?.title).toBe("Review billing | app");
+    });
+
+    it.each([
+      ["Review billing | app", "api", "api-review"],
+      ["app-v2", "app", "app-review"],
+      ["app-v2 | app", "app", "app-review"],
+      ["Previous task | app", "app", "app-review"],
+      ["node | app", "app", "Review the parser"],
+      ["codex-wrapper", "codex", "Review the parser"],
+    ] as const)("prefers a live Codex title over %s in the pane or agent title", (title, folder, expected) => {
+      const terminal_title = `${expected} | ${folder}`;
+      const thread = pane({ title, cwd: `/work/${folder}`, terminal_title });
+      expect({
+        sidebar: sidebarAgentTitle(thread, "codex", "local", labels)?.title,
+        agent: sidebarAgentTitle({ ...thread, title: "node" }, title, "local", labels)?.title,
+        tab: autoTabLabel(tab, [thread], "local", labels),
+      }).toEqual({ sidebar: terminal_title, agent: terminal_title, tab: expected });
     });
 
     it("leaves the first message's label where the agent's title only says which agent runs where", () => {
@@ -123,7 +230,7 @@ describe("tab names", () => {
         ["agy", "w1:p2"],
         ["agy", ""],
       ] as const) {
-        expect(learnedAgentTitle(pane({ agent }), own, "local", labels)).toBe("Fix the login redirect\u2026");
+        expect(sidebarAgentTitle(pane({ agent }), own, "local", labels)).toEqual({ title: "Fix the login redirect\u2026", learned: true });
       }
       // Status-only and branding terminal titles match TabStrip's autoTabLabel fallback too.
       for (const [agent, title] of [
@@ -131,19 +238,23 @@ describe("tab names", () => {
         ["cursor", "Cursor Agent"],
         ["omp", "\u03c0 \u280b Review parser"],
       ] as const) {
-        expect(learnedAgentTitle(pane({ agent, title, terminal_title: title }), title, "local", labels)).toBe("Fix the login redirect\u2026");
+        expect(sidebarAgentTitle(pane({ agent, title, terminal_title: title }), title, "local", labels)).toEqual({ title: "Fix the login redirect\u2026", learned: true });
       }
     });
 
     it("keeps manual labels, real conversation titles, shell panes, and rejects attachment paths", () => {
-      expect(learnedAgentTitle(pane({ label: "agy" }), "agy", "local", labels)).toBeNull();
-      expect(learnedAgentTitle(pane({ agent: "codex", title: "Investigate flaky retry | app", terminal_title: "Investigate flaky retry | app" }), "Investigate flaky retry | app", "local", labels)).toBeNull();
-      expect(learnedAgentTitle(pane({ agent: "claude", title: "\u2733 Review the parser", terminal_title: "\u2733 Review the parser" }), "\u2733 Review the parser", "local", labels)).toBeNull();
-      expect(learnedAgentTitle(pane({ agent: "claude", title: "Code", terminal_title: "Code" }), "Code", "local", labels)).toBeNull();
-      expect(learnedAgentTitle(pane({ agent: "omp", title: "\u03c0 \u280b Review parser" }), "\u03c0 \u280b Review parser", "local", labels)).toBeNull();
-      expect(learnedAgentTitle(pane({ agent: null }), "zsh", "local", labels)).toBeNull();
-      expect(learnedAgentTitle(pane(), "agy", "local", { "w1:p2|term_b": "@/Users/me/.ovis/paste-20261208-090000-0a1b2c3d.png" })).toBeNull();
-      expect(learnedAgentTitle(pane(), "agy", "other", labels)).toBeNull();
+      expect(sidebarAgentTitle(pane({ label: "agy" }), "agy", "local", labels)).toEqual({ title: "agy", learned: false });
+      for (const [agent, title] of [
+        ["codex", "Investigate flaky retry | app"],
+        ["claude", "\u2733 Review the parser"],
+        ["claude", "Code"],
+        ["omp", "\u03c0 \u280b Review parser"],
+      ] as const) {
+        expect(sidebarAgentTitle(pane({ agent, title, terminal_title: agent === "omp" ? null : title }), title, "local", labels)).toEqual({ title, learned: false });
+      }
+      expect(sidebarAgentTitle(pane({ agent: null }), "zsh", "local", labels)).toBeNull();
+      expect(sidebarAgentTitle(pane(), "agy", "local", { "w1:p2|term_b": "@/Users/me/.ovis/paste-20261208-090000-0a1b2c3d.png" })).toBeNull();
+      expect(sidebarAgentTitle(pane(), "agy", "other", labels)).toBeNull();
     });
   });
 });

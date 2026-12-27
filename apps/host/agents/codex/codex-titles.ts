@@ -1,10 +1,8 @@
 /** What a Codex pane's terminal title shows: its thread-id item, text as Codex writes it there, and the thread it names. */
 import { Database } from "bun:sqlite";
+import { CODEX_TITLE_ID } from "../../../../packages/protocol/pane-title.ts";
 import type { AgentInfo } from "../../../../packages/protocol/runtime-api.ts";
 import { codexRolloutPath } from "./codex-rollout-paths.ts";
-
-/** Codex's thread-id title item as 0.163.0 shows it: the whole id, or its first 29 characters and "...". */
-const TITLE_ID = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-(?:[0-9a-f]{12}|[0-9a-f]{5}\.\.\.))$/i;
 
 /**
  * The thread id, or the start of one, that Codex's opt-in `thread-id` title item ("Current thread
@@ -14,7 +12,7 @@ const TITLE_ID = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-(?:[0-9a-f]{
  */
 export function titledThread(title: string | null | undefined): string | null {
   const ids = (title ?? "").split(" | ").flatMap((item, index) =>
-    TITLE_ID.exec((index === 0 ? item.replace(/^[\u2800-\u28ff]\s+/, "") : item).trim())?.[1] ?? []);
+    CODEX_TITLE_ID.exec((index === 0 ? item.replace(/^[\u2800-\u28ff]\s+/, "") : item).trim())?.[1] ?? []);
   return ids.length === 1 ? ids[0]!.toLowerCase().replace(/\.\.\.$/, "") : null;
 }
 

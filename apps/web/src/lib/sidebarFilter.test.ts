@@ -154,6 +154,17 @@ describe("sidebarFilter", () => {
     expect(on).not.toContain("DAG · session");
   });
 
+  it.each([
+    ["Review billing | app", "[ ! ] Action Required | app", "billing", "Action Required"],
+    ["codex", "@/work/app/.ovis/paste-20261104-101500-0a1b2c3d.png Fix footer | app", "footer", "paste-20261104"],
+  ] as const)("searches the visible Codex name when the pane reports %s", (title, terminal_title, visible, hidden) => {
+    const snapshot = demoSnapshot();
+    snapshot.panes = [pane("api", "api:t1", "api:codex", { agent: "codex", title, terminal_title, cwd: "/work/app" })];
+    const machines = [{ id: "local", name: "Desk", snapshot }];
+    const matches = (query: string) => sidebarFilter(query, machines, { machineId: "local", paneId: null }, t).matches;
+    expect({ visible: matches(visible), hidden: matches(hidden) }).toEqual({ visible: 1, hidden: 0 });
+  });
+
   it("matches and suggests learned first-message titles and custom single-pane tab names", () => {
     const snap = demoSnapshot();
     snap.tabs.push(tab("api", "api:t3", "3", 3), tab("api", "api:t4", "triage", 4));

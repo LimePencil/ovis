@@ -1,10 +1,10 @@
 import { agentDisplayName } from "../../../../packages/protocol/agent-names.ts";
-import { paneTitle } from "../../../../packages/protocol/notify-policy.ts";
+import { CODEX_TITLE_ID } from "../../../../packages/protocol/pane-title.ts";
 import type { HerdrTab, PaneInfo } from "../../../../packages/protocol/protocol.ts";
 import { customTabLabel } from "../../../../packages/protocol/tab-name.ts";
-import { folderName, shortPathTitle, stripPaneChrome } from "./paneName.ts";
+import { codexThreadTitle, folderName, shortPathTitle, stripPaneChrome } from "./paneName.ts";
 import { pasteFolder } from "./pasteFolders.ts";
-import { attachmentTabLabel, shortTabLabel, tabLabelKey } from "./tabLabels.ts";
+import { attachmentTabLabel, shortTabLabel, stripTabAttachments, tabLabelKey } from "./tabLabels.ts";
 
 export { customTabLabel };
 
@@ -23,26 +23,45 @@ function commandLine(text: string, kind: string): boolean {
   return first === kind || first.endsWith(`/${kind}`) || first.endsWith(`\\${kind}`);
 }
 
-function isGenericAgentTitle(
-  text: string,
+function agentTitleParts(title: string, kind: string) {
+  const text = stripPaneChrome(title, kind, true);
+  if (kind !== "codex") return { title, thread: text, hasProject: false };
+  const items = text.replace(/^[\u2800-\u28ff\u25cf|/\\*-]\s+/u, "");
+  const prefix = title.slice(0, title.length - items.length);
+  const content = items.split(" | ").filter((item) => !CODEX_TITLE_ID.test(item.trim())).join(" | ");
+  const thread = codexThreadTitle(content);
+  return { title: prefix + content, thread, hasProject: thread !== content };
+}
+
+function conversationTitle(
+  raw: string,
   kind: string,
   pane: Partial<Pick<TabPane, "display_agent" | "cwd" | "foreground_cwd">>,
-): boolean {
-  const bare = stripPaneChrome(text, kind).trim();
-  if (bare === "" || shortPathTitle(bare) !== bare) return true;
+  terminal: boolean,
+): { title: string; text: string } | null {
+  const { title, thread, hasProject } = agentTitleParts(raw, kind);
+  const bare = thread.trim();
+  if (bare === "" || shortPathTitle(bare) !== bare) return null;
+  if (kind === "codex" && (bare.startsWith("| ") || /^\[ [!.] \] /.test(bare))) return null;
   const clean = bare.replace(/^[^\p{L}\p{N}@]+/u, "");
   const named = words(clean);
-  if (named.length === 0 || commandLine(clean, kind) || /^[a-z0-9._-]+$/.test(clean)) return true;
+  if (named.length === 0 || commandLine(clean, kind)) return null;
+  const paths = [pane.cwd, pane.foreground_cwd];
+  const folder = paths.flatMap((path) => path ? words(folderName(path)) : []);
+  if (kind === "codex" && !hasProject && paths.some((path) => path?.split(/[\\/]/).includes(clean))) return null;
+  if (!hasProject && /^[a-z0-9._-]+$/.test(clean)) {
+    if (kind !== "codex" || !terminal || !/^[a-z0-9]+(?:-[a-z0-9]+)+$/.test(clean)) return null;
+    if (!named.some((word) => folder.includes(word))) return null;
+  }
   const agent = words(kind);
-  const folder = [pane.cwd, pane.foreground_cwd].flatMap((path) => path ? words(folderName(path)) : []);
   const said = new Set([...agent, ...words(pane.display_agent), ...folder]);
-  if (named.every((word) => said.has(word) || (word === "code" && named.some((other) => agent.includes(other))))) return true;
+  if (named.every((word) => said.has(word) || (word === "code" && named.some((other) => agent.includes(other))))) return null;
   const product = words(agentDisplayName(kind));
   if (product.length > 0 && product.every((word) => named.includes(word))) {
     const productSet = new Set([...product, ...folder]);
-    if (named.every((word) => productSet.has(word))) return true;
+    if (named.every((word) => productSet.has(word))) return null;
   }
-  return false;
+  return { title: title.trim(), text: clean };
 }
 
 /**
@@ -51,58 +70,48 @@ function isGenericAgentTitle(
  */
 const CONVERSATION_TITLES: ReadonlySet<string> = new Set(["codex", "claude"]);
 
-export function agentPaneName(pane: Partial<TabPane>, uploadFolder?: string): string | null {
-  if (!pane.agent) return null;
+function agentPaneTitle(pane: Partial<TabPane>, uploadFolder?: string, agentTitle?: string | null): { title: string; short: string } | null {
+  const kind = pane.agent;
+  if (!kind) return null;
   const label = pane.label?.trim();
-  if (label) return label;
-  // herdr-core reports the terminal title as the pane's title too: that one is a terminal title
-  const reported = pane.title === pane.terminal_title || pane.title === pane.terminal_title_stripped ? null : pane.title;
-  for (const title of [reported, CONVERSATION_TITLES.has(pane.agent) ? paneTitle({ ...pane, pane_id: "" }) : null]) {
-    if (!title || isGenericAgentTitle(title, pane.agent, pane)) continue;
-    const text = stripPaneChrome(title, pane.agent).trim().replace(/^[^\p{L}\p{N}@]+/u, "");
-    const short = shortTabLabel(text, uploadFolder);
-    if (short !== null) return short;
+  if (label) return { title: label, short: label };
+  const candidate = (raw: string | null | undefined, terminal: boolean) => {
+    if (!raw || raw.trim() === pane.pane_id) return null;
+    const name = conversationTitle(raw, kind, pane, terminal);
+    if (!name) return null;
+    const short = shortTabLabel(name.text, uploadFolder);
+    if (short === null) return null;
+    const title = attachmentTabLabel(name.title) ? stripTabAttachments(name.title, uploadFolder) : name.title;
+    return { title, short };
+  };
+  const terminal = CONVERSATION_TITLES.has(kind) ? candidate(pane.terminal_title_stripped ?? pane.terminal_title, true) : null;
+  for (const title of [agentTitle, pane.title]) {
+    const isTerminalTitle = title === pane.terminal_title || title === pane.terminal_title_stripped;
+    if (!title || isTerminalTitle) continue;
+    if (kind === "codex" && terminal && codexThreadTitle(title) !== title) continue;
+    const name = candidate(title, false);
+    if (name) return name;
   }
-  return null;
+  return terminal;
 }
 
-/**
- * Whether an agent pane's own title names its conversation (using the same criteria as TabStrip's
- * `agentPaneName`), rather than only naming the agent, its launch command, its folder, its pane id,
- * or a status-only terminal title.
- */
-export function hasAgentConversationTitle(
-  pane: Partial<TabPane> & Pick<PaneInfo, "pane_id" | "terminal_id">,
-  ownTitle: string,
-  machineId: string,
-  canonicalAgent?: string | null,
-): boolean {
-  const kind = pane.agent?.trim() || canonicalAgent?.trim();
-  if (!kind) return false;
-  if (pane.label?.trim()) return true;
-  const trimmed = ownTitle.trim();
-  const effectiveTitle = trimmed === "" || trimmed === pane.pane_id ? null : trimmed;
-  const candidate: Partial<TabPane> = { ...pane, agent: kind, title: effectiveTitle ?? pane.title ?? null };
-  return agentPaneName(candidate, pasteFolder(machineId)) !== null;
+export function agentPaneName(pane: Partial<TabPane>, uploadFolder?: string): string | null {
+  return agentPaneTitle(pane, uploadFolder)?.short ?? null;
 }
 
-/**
- * Learned first-message fallback for a sidebar agent row, aligned with TabStrip's `autoTabLabel`:
- * used whenever the pane has no manual label and `agentPaneName` finds no conversation title of its
- * own. Manual pane labels and recognized conversation titles are never covered.
- */
-export function learnedAgentTitle(
+export function sidebarAgentTitle(
   pane: Partial<TabPane> & Pick<PaneInfo, "pane_id" | "terminal_id">,
-  ownTitle: string,
+  agentTitle: string | null | undefined,
   machineId: string,
-  labels: Readonly<Record<string, string>>,
+  labels: Readonly<Record<string, string>> | null,
   canonicalAgent?: string | null,
-): string | null {
+): { title: string; learned: boolean } | null {
   const kind = pane.agent?.trim() || canonicalAgent?.trim();
-  if (!kind || pane.label?.trim()) return null;
-  const learned = labels[tabLabelKey(machineId, pane)]?.trim();
-  if (!learned || attachmentTabLabel(learned)) return null;
-  return hasAgentConversationTitle(pane, ownTitle, machineId, kind) ? null : learned;
+  if (!kind) return null;
+  const own = agentPaneTitle({ ...pane, agent: kind }, pasteFolder(machineId), agentTitle);
+  if (own) return { title: own.title, learned: false };
+  const learned = labels?.[tabLabelKey(machineId, pane)]?.trim();
+  return learned && !attachmentTabLabel(learned) ? { title: learned, learned: true } : null;
 }
 
 /**

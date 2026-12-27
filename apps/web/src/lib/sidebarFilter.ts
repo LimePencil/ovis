@@ -21,7 +21,7 @@ import { matchesQuery } from "./paletteSearch.ts";
 import { shortPathTitle, stripPaneChrome } from "./paneName.ts";
 import { agentTabName, sidebarAgents, type SidebarAgent } from "./sidebarAgents.ts";
 import type { WorkspaceGroup } from "./sidebarPins.ts";
-import { customTabLabel, learnedAgentTitle } from "./tabName.ts";
+import { customTabLabel, sidebarAgentTitle } from "./tabName.ts";
 
 export interface SidebarSelection {
   machineId: string;
@@ -69,16 +69,14 @@ function shownPaneTitle(
   tabLabels?: Readonly<Record<string, string>>,
   canonicalAgent?: string | null,
 ): string | null {
-  const named = nonblank(pane.label) ?? nonblank(agentTitle) ?? nonblank(pane.title);
-  const shown = named ?? (() => {
-    const fallback = shortPathTitle(stripPaneChrome(paneTitle(pane), pane.agent));
-    return fallback === pane.pane_id ? null : nonblank(fallback);
-  })();
   if (machineId !== undefined && tabLabels !== undefined) {
-    const learned = learnedAgentTitle(pane, shown ?? pane.pane_id, machineId, tabLabels, canonicalAgent);
-    if (learned !== null) return learned;
+    const resolved = sidebarAgentTitle(pane, agentTitle, machineId, tabLabels, canonicalAgent);
+    if (resolved !== null) return resolved.title;
   }
-  return shown;
+  const named = nonblank(pane.label) ?? nonblank(agentTitle) ?? nonblank(pane.title);
+  if (named) return named;
+  const fallback = shortPathTitle(stripPaneChrome(paneTitle(pane), pane.agent));
+  return fallback === pane.pane_id ? null : nonblank(fallback);
 }
 
 export function workspaceLabels(workspace: Pick<WorkspaceInfo, "label">, branch: string | null | undefined): string[] {

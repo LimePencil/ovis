@@ -104,8 +104,12 @@ export function attachmentTabLabel(label: string): boolean {
   return /(?:^|\s)@(?:\/|~[\\/]|[A-Za-z]:[\\/])/.test(label);
 }
 
+export function stripTabAttachments(text: string, uploadFolder?: string): string {
+  return (uploadFolder ? text.replace(uploadPattern(uploadFolder), "$1") : text).replace(ATTACHMENT, "$1").replace(/\s+/g, " ").trim();
+}
+
 export function shortTabLabel(text: string, uploadFolder?: string): string | null {
-  const line = text.split(/\r\n|[\n\r\u2028\u2029]/).map((part) => (uploadFolder ? part.replace(uploadPattern(uploadFolder), "$1") : part).replace(ATTACHMENT, "$1").replace(/\s+/g, " ").trim()).find((part) => part !== "" && !NOT_A_NAME.test(part));
+  const line = text.split(/\r\n|[\n\r\u2028\u2029]/).map((part) => stripTabAttachments(part, uploadFolder)).find((part) => part !== "" && !NOT_A_NAME.test(part));
   if (line === undefined) return null;
   const head: string[] = [];
   let columns = 0;

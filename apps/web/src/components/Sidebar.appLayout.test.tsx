@@ -599,6 +599,48 @@ describe("the sidebar on a PC the Herdr app lays out", () => {
     expect(emptyMessage()[0]).toContain("No agents match");
   });
 
+  it.each([
+    ["app-review | app", "app-review | app", "codex", "app-review | app"],
+    ["\u280b app-review | app", "node", null, "\u280b app-review | app"],
+    ["| Review the parser", "node", "codex", "| Review the parser"],
+    ["web-review | web", "web-v2", "codex", "web-review | web"],
+    ["web-review | web", "node", "web-v2 | web", "web-review | web"],
+    ["[ ! ] Action Required | app", "Review billing | app", "Review billing | app", "Review billing | app"],
+    ["@/Users/me/Library/Mobile Documents/.ovis/paste-20261104-101500-0a1b2c3d.png Fix footer | app", "codex", "codex", "Fix footer | app"],
+    ["\u280b 01234567-abcd-7012-9876-abcdef123456 | app-review | app", "node", null, "\u280b app-review | app"],
+    ["app-review | app | 01234567-abcd-7012-9876-abcde...", "node", null, "app-review | app"],
+    [" | api-server", " | api-server", null, "First prompt"],
+    ["api-server", "api-server", null, "First prompt"],
+    ["01234567-abcd-7012-9876-abcde... | app", "codex", null, "First prompt"],
+    ["api-server | 01234567-abcd-7012-9876-abcde...", "codex", null, "First prompt"],
+  ] as const)("shows the same Codex name for %s in both sidebar lists and suggestions", async (terminal_title, title, agentTitle, expected) => {
+    using _fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => Response.json({ error: "not_found" }, { status: 404 }), { preconnect: globalThis.fetch.preconnect }));
+    const snapshot = roster([workspace("app")]);
+    snapshot.tabs[0]!.label = "1";
+    const pane = { ...snapshot.panes[0]!, agent: "codex", cwd: "/work/api-server/packages/web", terminal_title, title };
+    snapshot.panes = [pane];
+    snapshot.agents = [{ ...pane, title: agentTitle }];
+    const machine: Machine = { id: "local", kind: "local", name: "Desk", enabled: true, state: "connected", snapshot, error: null };
+    page.window.localStorage.setItem("ovis:sidebar-agent-tree", "true");
+    page.window.localStorage.setItem("ovis:sidebar-filter-shown", "true");
+    try {
+      setTabLabels({ "app:p|app:term": "First prompt" });
+      await page.render(createElement(SettingsProvider, null, createElement(ReorderContext.Provider, { value: new ReorderCoordinator() },
+        createElement(MachineSidebar, {
+          machines: [machine], selectedMachineId: "local", selectedPaneId: "app:p", activity: { seqs: () => new Map(), status: () => undefined }, actions,
+          appLayout: () => OVIS_CORE, onSelect: () => {}, onNew: () => {}, onUsageLogin: () => {},
+        }))));
+      const suggestions = [...page.container.querySelectorAll<HTMLOptionElement>(".sidebar-filter datalist option")].map((option) => option.value);
+      expect({
+        agents: page.one(".agent-title").textContent,
+        workspaces: page.one(".workspace-agent-title").textContent,
+        suggested: suggestions.includes(expected),
+      }).toEqual({ agents: expected, workspaces: expected, suggested: true });
+    } finally {
+      forgetTabLabelsForTests();
+    }
+  });
+
   it("syncs workspace agent tree titles with TabStrip for generic/status titles and renamed tabs", async () => {
     const fetch = spyOn(globalThis, "fetch").mockImplementation(Object.assign(async () => Response.json({ error: "not_found" }, { status: 404 }), { preconnect: globalThis.fetch.preconnect }));
     const api: WorkspaceInfo = { ...workspace("api"), label: "prj_ovis", active_tab_id: "api:t1", tab_count: 4, pane_count: 4 };
@@ -662,6 +704,9 @@ describe("the sidebar on a PC the Herdr app lays out", () => {
       await page.render(null);
       await draw(snapshot, OVIS_CORE, true, { selectedPaneId: "api:agy" });
       expect(page.container.querySelector(".workspace-place")?.textContent).toContain("First prompt summary\u2026");
+      const agent = { ...snapshot.panes[0]!, title: "Review billing" };
+      await draw({ ...snapshot, agents: [agent] }, OVIS_CORE, true, { selectedPaneId: agent.pane_id });
+      expect(page.one(".workspace-place").textContent).toContain("First prompt summary\u2026");
       await draw(renamedSnapshot, OVIS_CORE, true, { selectedPaneId: "api:agy" });
       expect(page.container.querySelector(".workspace-place")?.textContent).toContain("Custom tab");
       // A status-only title (omp's spinner) is read as the pane reports it, not as the row draws it.
@@ -672,6 +717,10 @@ describe("the sidebar on a PC the Herdr app lays out", () => {
       };
       await draw(ompSnapshot, OVIS_CORE, true, { selectedPaneId: "api:agy" });
       expect(page.container.querySelector(".workspace-place")?.textContent).toContain("First prompt summary\u2026");
+      const title = "01234567-abcd-7012-9876-abcde... | api-review | prj_ovis";
+      const codex = { ...snapshot.panes[0]!, agent: "codex", title, terminal_title: title };
+      await draw({ ...snapshot, panes: [codex] }, OVIS_CORE, true, { selectedPaneId: codex.pane_id });
+      expect(page.one(".workspace-place").textContent).toBe("api-review");
     } finally {
       forgetTabLabelsForTests();
       fetch.mockRestore();
